@@ -1,138 +1,91 @@
-# RepoProof — GitHub Project Readiness Analyzer
+# RepoProof — GitHub Project Verification & Recruiter Readiness
 
-RepoProof helps students review how clearly their public GitHub projects are presented. It checks repository details, README content, deployment signals, tests, project hygiene and recent activity, then gives a transparent score with reasons and next steps.
+RepoProof checks public GitHub repositories for evidence that makes a student project easier to understand and evaluate: documentation, a live demo, deployment configuration, tests, CI, repository hygiene and recent maintenance.
 
-> RepoProof is a portfolio review aid, not a hiring decision or a measure of a developer's ability.
+It is a transparent checklist, not an AI judgement of code quality and not a guarantee of recruiter selection.
 
-## Live demo
+## What's improved in this version
 
-Add your Render URL here after deployment: `https://your-repoproof-service.onrender.com`
-
-## Screenshots
-
-Add screenshots of the dashboard, repository analysis, checklist and comparison here after running the app.
-
-```text
-screenshots/
-  dashboard.png
-  repository-analysis.png
-  fix-checklist.png
-  comparison.png
-```
+- **No compulsory token:** public GitHub REST API works without a token. `GITHUB_TOKEN` is optional and read only from the server environment.
+- **Fewer API calls:** loading a profile fetches profile information and only the six most recently updated public repositories. It does not analyse every repository.
+- **Lazy detailed analysis:** README, repository tree and commit checks are fetched only after a repository is opened.
+- **Per-endpoint SQLite cache:** profile, repository list, repository metadata, README, tree and commits have separate cache keys and expiry times.
+- **Stale-cache fallback:** when GitHub is unavailable or rate-limited, saved data is reused when possible.
+- **Honest partial scores:** a check that cannot be fetched is shown as **Not checked / rate limited**. It is excluded from the score denominator rather than counted as zero.
+- **Demo mode:** bundled sample data loads without any GitHub API request.
+- **Repository comparison:** compare any two public `owner/repository` names or GitHub URLs. Demo repositories can be compared offline.
 
 ## Features
 
-- Search a public GitHub username, `owner/repository`, or repository URL.
-- Demo profile using the public `octocat` account.
-- Repository cards with language, stars, forks, topics and update date.
-- Readiness checks for README presence and useful sections, homepage URL, deployment files, tests, CI, licence, `.gitignore`, `.env.example` and recent maintenance.
-- A 0–100 score with a reason attached to every check.
-- A practical fix checklist based on failed checks.
-- Recent commit list count and monthly activity chart.
-- Side-by-side repository comparison.
-- SQLite report cache with a six-hour expiry.
-- Clear messages for invalid input, missing public repositories, rate limits and network errors.
-- Responsive dashboard and a simple light/dark toggle.
+1. Search by GitHub username, profile URL or repository URL.
+2. Show up to six recently updated public repositories.
+3. Open a repository to run detailed checks.
+4. Check README presence and headings for overview, features, screenshots, setup, technology stack and live demo.
+5. Check a live demo URL in repository metadata or the README.
+6. Check deployment files, tests, GitHub Actions, licence, `.gitignore` and `.env.example`.
+7. Review recent commits and a commit activity chart.
+8. See a score breakdown and clear next steps for missing items.
+9. Compare two repositories side by side.
+10. Switch between light and dark themes.
 
-## Tech stack
+## Scoring model
 
-- Python 3.11+
-- Flask
-- GitHub REST API
-- SQLite
-- HTML, CSS and JavaScript
-- Chart.js
-
-## How the score works
-
-The score is a fixed checklist, not a machine-learning prediction. The checks add up to 100 points:
+The checklist has 100 weighted points:
 
 | Check | Points |
 |---|---:|
-| README file exists | 20 |
-| README has useful sections | 20 |
-| Homepage/live demo URL | 10 |
+| Repository metadata available | 5 |
+| README present | 10 |
+| Six README sections (5 points each) | 30 |
+| Public live demo URL | 10 |
 | Deployment configuration | 10 |
-| Tests folder or test file | 10 |
-| GitHub Actions workflow signal | 10 |
+| Automated tests | 10 |
+| Continuous integration | 5 |
 | Licence | 5 |
 | `.gitignore` | 5 |
 | `.env.example` | 5 |
-| Recent activity within 90 days | 5 |
+| Recent maintenance | 5 |
 | **Total** | **100** |
 
-The result explains which checks passed and what can be improved. A file's presence does not prove that the code is correct or that a deployed website is working. RepoProof does not execute repository code or verify a live deployment.
+A check can have one of three states:
 
-## Architecture
+- **Passed:** evidence was fetched and the check is present; its points are earned.
+- **Missing:** evidence was fetched and the check is absent; its points are not earned and a fix is suggested.
+- **Unavailable:** GitHub data could not be fetched; the check is excluded from both earned and available points.
 
-1. The browser sends a username or repository address to Flask.
-2. `repository.py` validates and parses the input.
-3. `github_client.py` reads public repository data from GitHub's REST API.
-4. `analyzer.py` applies the visible checklist and produces the score and advice.
-5. `cache.py` stores the report in SQLite for six hours.
-6. Flask returns JSON and the JavaScript dashboard renders the results and chart.
+The score is `earned points / available points × 100`. The UI also shows evidence coverage, which is `available points / 100`. If no checks are available, the score is displayed as `—`, not `0/100`. A partial score must always be read together with its coverage percentage.
 
-## Run locally
+A score of 100 is possible only when every weighted check is available and passes. The analyzer does not award points simply because a request failed.
 
-```bash
-git clone https://github.com/YOUR_USERNAME/RepoProof.git
-cd RepoProof
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
-python app.py
-```
+### NoticeMitra scoring sanity check
 
-Open `http://127.0.0.1:5000`.
+I checked the public `Poojitha-30-g/NoticeMitra` repository on 29 December 2026. The README contains the project introduction (`About the Project`), features, screenshots, setup, technology stack and live-demo sections; the README links to the deployed demo; the repository includes Render configuration, automated test files, a GitHub Actions workflow, an MIT licence, `.gitignore` and `.env.example`; and recent commits were present. Under these checks, **100/100 is currently justified because all weighted checks pass**. It is not a preset score: the test suite removes `.env.example` from the same fixture and confirms that the score falls to 95/100. If any future live request cannot fetch evidence, that check becomes unavailable and the report is marked partial rather than awarding or subtracting points.
 
-The app works without a token. GitHub applies a lower unauthenticated API rate limit, so you may optionally create a fine-grained token with public read-only access and set it as `GITHUB_TOKEN` in your shell or hosting environment. Never commit a real token.
+## API request strategy and cache expiry
 
-Example for the current terminal session:
+| Data | When fetched | SQLite cache expiry |
+|---|---|---:|
+| Profile | When a username is searched | 12 hours |
+| Recent repository list | When a username is searched; maximum 6 returned | 6 hours |
+| Repository metadata | When a repository is opened | 12 hours |
+| README content | When a repository is opened | 24 hours |
+| Git tree | When a repository is opened | 24 hours |
+| Recent commits | When a repository is opened | 3 hours |
 
-```bash
-export GITHUB_TOKEN="your_token_here"
-python app.py
-```
+A fresh cache entry avoids a GitHub request. If a request fails, RepoProof tries the stale entry. Once an endpoint signals a rate limit or network failure, RepoProof does not keep making further uncached detail requests in that same report; it checks whether older cached responses are available instead.
 
-## Run tests
+The anonymous GitHub API has a limited request allowance. This design reduces usage, but cannot guarantee uninterrupted live access if many visitors share the same server IP. A token can increase the allowance, but is optional. Do not commit a token to GitHub.
 
-```bash
-python -m unittest discover -s tests -v
-```
+## Tech stack
 
-The test suite checks username/repository parsing, invalid URLs, scoring boundaries and actionable error advice.
-
-## Deploy on Render
-
-1. Push this project to a public GitHub repository.
-2. Sign in to Render and choose **New → Blueprint**.
-3. Connect the repository containing `render.yaml`.
-4. Review the service settings and create the web service.
-5. Optionally add `GITHUB_TOKEN` under the service's Environment settings.
-6. Wait for the deploy to finish, then open the `onrender.com` URL.
-7. Add the final URL to this README and the GitHub repository's About section.
-
-The service uses `gunicorn app:app` and exposes `/api/health` as its health check.
-
-## Limitations
-
-- Only public GitHub data is requested. Private repositories are not supported.
-- GitHub API rate limits still apply; an optional token raises the available limit.
-- The cache is local SQLite. On free hosting, the filesystem may be ephemeral, so cached reports can disappear after a restart or redeploy.
-- A six-hour cache can mean a report is not fully up to date until it expires.
-- Presence checks cannot confirm that tests pass, that a deployment works, or that a project is secure.
-- Commit activity uses the recent commits returned by GitHub, not a complete lifetime contribution history.
-- The README section detector uses simple keyword matching and may miss differently worded headings.
-
-## Future improvements
-
-- Verify demo URLs with a safe HTTP check.
-- Add pagination and date-range filters for commit activity.
-- Let users export a shareable PDF report.
-- Add more robust Markdown heading parsing.
-- Add persistent managed storage for hosted deployments.
-- Add optional repository-level test workflow status checks.
+- Python 3
+- Flask
+- HTML, CSS and JavaScript
+- GitHub REST API (public endpoints)
+- SQLite
+- Chart.js
+- `requests`
+- Render + Gunicorn
 
 ## Project structure
 
@@ -140,27 +93,89 @@ The service uses `gunicorn app:app` and exposes `/api/health` as its health chec
 RepoProof/
 ├── app.py
 ├── repoproof/
-│   ├── __init__.py
-│   ├── analyzer.py
-│   ├── cache.py
-│   ├── github_client.py
-│   └── repository.py
+│   ├── analyzer.py       # Three-state checks and weighted score
+│   ├── cache.py          # SQLite endpoint cache with per-item expiry
+│   ├── github_client.py  # Public GitHub REST API and error handling
+│   └── repository.py     # Username and repository input parsing
+├── templates/index.html
 ├── static/
 │   ├── css/style.css
 │   └── js/app.js
-├── templates/index.html
+├── data/demo_profile.json
 ├── tests/
-│   └── test_core.py
-├── data/
+│   ├── test_api.py
+│   ├── test_core.py
+│   └── test_github_client.py
 ├── .env.example
 ├── .gitignore
 ├── Procfile
 ├── render.yaml
 ├── requirements.txt
-├── runtime.txt
+├── README.md
 └── EXPLANATION.md
 ```
 
-## Author
+## Run locally (Ubuntu)
 
-Built as a student portfolio project to practise Flask, REST APIs, Python testing, SQLite caching and frontend integration.
+```bash
+cd RepoProof
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+python app.py
+```
+
+Open `http://127.0.0.1:5000`.
+
+### Run tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+The suite covers URL parsing, three-state scoring, partial reports, cache storage, optional-token behaviour, rate-limit messages, demo mode, repository comparison and lazy profile loading.
+
+## Environment variables
+
+Copy `.env.example` only if you want to use environment variables locally. No token is required.
+
+- `GITHUB_TOKEN` — optional server-side token for a higher GitHub API allowance.
+- `CACHE_TTL_HOURS` — default cache expiry fallback (default: `6`).
+- `PORT` — web server port (Render supplies this automatically).
+- `FLASK_DEBUG` — set to `true` only for local development.
+
+Never place a real token in frontend JavaScript or commit it to the repository.
+
+## Deploy on Render
+
+1. Push the project to a GitHub repository.
+2. In Render, create a **New Web Service** and connect that repository.
+3. Select the Python runtime.
+4. Build command: `pip install -r requirements.txt`
+5. Start command: `gunicorn app:app`
+6. Deploy. No `GITHUB_TOKEN` variable is required.
+7. Open the generated Render URL and test **Try Demo Profile** first.
+
+Render's free filesystem may be ephemeral. SQLite cache entries can disappear after a restart or redeploy. This affects cache persistence, not the bundled demo data or the app's ability to make public API requests.
+
+## Limitations
+
+- GitHub anonymous API limits are shared by visitors to the same deployment IP.
+- A partial report may have a score based on only some checks; always inspect evidence coverage.
+- GitHub tree APIs can return truncated results for very large repositories; a missing path in an incomplete tree should ideally be marked unavailable rather than missing (see future work).
+- Presence checks do not execute tests, validate deployment health, or review source-code correctness.
+- Recent activity uses the latest commit list returned by GitHub; it is not a complete historical analytics service.
+- Render's free filesystem may not retain SQLite cache after restarts.
+
+## Future improvements
+
+- Detect truncated Git trees and mark affected checks as unavailable.
+- Add conditional requests with ETags where supported.
+- Add exportable PDF reports.
+- Add a repository-owner opt-in refresh control.
+- Add more robust README link and screenshot validation.
+
+## License
+
+MIT. See `LICENSE` if you add one to your own copy.

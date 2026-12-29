@@ -1,352 +1,216 @@
+"""Flask entry point for RepoProof."""
+import json
 import os
-
+from pathlib import Path
 from flask import Flask, jsonify, render_template, request
-
-from repoproof.github_client import GitHubClient, GitHubAPIError
-from repoproof.repository import parse_repository_input
-from repoproof.analyzer import analyse_repository
+from repoproof.analyzer import analyse_repository, commit_activity
 from repoproof.cache import ReportCache
+from repoproof.github_client import GitHubClient, GitHubError
+from repoproof.repository import parse_repository_input
 
-
+BASE_DIR = Path(__file__).resolve().parent
 app = Flask(__name__)
-app.config["JSON_SORT_KEYS"] = False
+cache = ReportCache(str(BASE_DIR / "data" / "reports.db"), float(os.getenv("CACHE_TTL_HOURS", "6")))
+github = GitHubClient()
 
-cache = ReportCache(os.getenv("REPOPROOF_DB", "data/reports.db"))
-github = GitHubClient(token=os.getenv("GITHUB_TOKEN"))
+# Different endpoints change at different speeds. Longer TTLs reduce API usage.
+CACHE_TTLS = {"profile": 12 * 3600, "repos": 6 * 3600, "repo": 12 * 3600,
+              "readme": 24 * 3600, "tree": 24 * 3600, "commits": 3 * 3600}
 
 
-@app.route("/")
-def dashboard():
+def demo_data():
+    return json.loads((BASE_DIR / "data" / "demo_profile.json").read_text(encoding="utf-8"))
+
+
+def fetch_cached(key, loader, ttl_seconds, allow_network=True):
+    """Return (payload, source, cache_age), falling back to stale cache on errors."""
+    fresh = cache.get(key)
+    if fresh:
+        return fresh["data"], "cache", fresh["age_seconds"]
+    if not allow_network:
+        stale = cache.get(key, allow_expired=True)
+        if stale:
+            return stale["data"], "stale-cache", stale["age_seconds"]
+        return None, "unavailable", 0
+    try:
+        payload = loader()
+        cache.set(key, payload, ttl_seconds)
+        return payload, "live", 0
+    except GitHubError:
+        stale = cache.get(key, allow_expired=True)
+        if stale:
+            return stale["data"], "stale-cache", stale["age_seconds"]
+        raise
+
+
+def repo_summary(repo):
+    fields = ["id", "name", "full_name", "description", "language", "stargazers_count",
+              "forks_count", "topics", "updated_at", "html_url", "homepage", "default_branch"]
+    return {field: repo.get(field) for field in fields}
+
+
+def get_profile(username):
+    profile, profile_source, profile_age = fetch_cached(
+        "profile:" + username.lower(), lambda: github.profile(username), CACHE_TTLS["profile"])
+    # If profile lookup already fell back to stale data, do not make another
+    # uncached request during the same rate-limited/network-failed page load.
+    try:
+        repositories, repos_source, repos_age = fetch_cached(
+            "repos:" + username.lower(), lambda: github.repositories(username), CACHE_TTLS["repos"],
+            allow_network=profile_source != "stale-cache")
+    except GitHubError:
+        repositories, repos_source, repos_age = None, "unavailable", 0
+    repositories = repositories or []
+    # API already sorts by recently updated; cap again defensively.
+    repositories = [repo for repo in repositories if not repo.get("fork")][:6]
+    sources = {profile_source, repos_source}
+    source = "stale-cache" if "stale-cache" in sources else ("cache" if sources == {"cache"} else "live")
+    return {"profile": profile, "repositories": [repo_summary(repo) for repo in repositories],
+            "source": source, "cache_age": max(profile_age, repos_age),
+            "profile_partial": repos_source == "unavailable",
+            "repositories_shown": len(repositories), "repository_limit": 6}
+
+
+def _endpoint(key, loader, ttl, fallback, allow_network=True):
+    # Check the cache before deciding whether a rate limit should stop more calls.
+    fresh = cache.get(key)
+    if fresh:
+        return fresh["data"], True, "cache", fresh["age_seconds"], False
+    if allow_network:
+        try:
+            payload = loader()
+            cache.set(key, payload, ttl)
+            return payload, True, "live", 0, False
+        except GitHubError as exc:
+            if exc.status_code == 404:
+                raise
+            stale = cache.get(key, allow_expired=True)
+            if stale:
+                return stale["data"], True, "stale-cache", stale["age_seconds"], True
+            return fallback, False, "unavailable", 0, True
+    stale = cache.get(key, allow_expired=True)
+    if stale:
+        return stale["data"], True, "stale-cache", stale["age_seconds"], False
+    return fallback, False, "unavailable", 0, False
+
+
+def detailed_report(owner, name):
+    full_name = f"{owner}/{name}"
+    repo_key = f"repo:{full_name.lower()}"
+    repo, repo_ok, repo_source, repo_age, rate_limited = _endpoint(
+        repo_key, lambda: github.repository(owner, name), CACHE_TTLS["repo"], {})
+    branch = (repo.get("default_branch") or "main") if repo_ok else "main"
+    readme, readme_ok, readme_source, readme_age, hit_limit = _endpoint(
+        f"readme:{full_name.lower()}", lambda: github.readme(owner, name), CACHE_TTLS["readme"], None,
+        allow_network=not rate_limited)
+    rate_limited = rate_limited or hit_limit
+    tree_data, tree_ok, tree_source, tree_age, hit_limit = _endpoint(
+        f"tree:{full_name.lower()}:{branch}", lambda: github.tree(owner, name, branch), CACHE_TTLS["tree"], None,
+        allow_network=not rate_limited)
+    rate_limited = rate_limited or hit_limit
+    commits, commits_ok, commits_source, commits_age, hit_limit = _endpoint(
+        f"commits:{full_name.lower()}", lambda: github.commits(owner, name), CACHE_TTLS["commits"], None,
+        allow_network=not rate_limited)
+
+    tree_items = tree_data.get("tree", []) if isinstance(tree_data, dict) else []
+    report = analyse_repository(
+        repo, readme, tree_items, commits,
+        repo_available=repo_ok, readme_available=readme_ok,
+        tree_available=tree_ok, commits_available=commits_ok,
+    )
+    sources = [repo_source, readme_source, tree_source, commits_source]
+    source = "stale-cache" if "stale-cache" in sources else ("cache" if all(x == "cache" for x in sources) else "live")
+    age = max(repo_age, readme_age, tree_age, commits_age)
+    commit_list = commits if isinstance(commits, list) else []
+    return {
+        "repository": repo_summary(repo) if repo else {"name": name, "full_name": full_name, "html_url": f"https://github.com/{full_name}"},
+        "report": report, "activity": commit_activity(commit_list),
+        "commits": [{"message": item.get("commit", {}).get("message", "Commit").splitlines()[0],
+                     "date": item.get("commit", {}).get("author", {}).get("date"),
+                     "url": item.get("html_url")} for item in commit_list[:8]],
+        "source": source, "cache_age": age,
+        "api_status": {"repository": repo_source, "readme": readme_source, "tree": tree_source, "commits": commits_source},
+    }
+
+
+def demo_report(repo):
+    demo = repo.get("demo", {})
+    tree_items = [{"path": path} for path in demo.get("files", [])]
+    report = analyse_repository(repo, demo.get("readme", ""), tree_items, demo.get("commits", []))
+    return {"repository": repo_summary(repo), "report": report,
+            "activity": commit_activity(demo.get("commits", [])), "commits": [],
+            "source": "demo", "cache_age": 0}
+
+
+@app.get("/")
+def index():
     return render_template("index.html")
 
 
 @app.get("/api/health")
 def health():
-    return jsonify({
-        "status": "ok",
-        "service": "RepoProof"
-    })
+    return jsonify({"status": "ok", "token_configured": bool(github.token), "token_required": False,
+                    "default_repository_limit": 6})
 
 
-@app.post("/api/analyse")
-def analyse():
+@app.get("/api/demo")
+def demo():
+    data = demo_data()
+    reports = {repo["full_name"]: demo_report(repo) for repo in data["repositories"]}
+    return jsonify({**data, "reports": reports, "source": "demo"})
+
+
+@app.post("/api/profile")
+def profile():
     payload = request.get_json(silent=True) or {}
-
-    raw_input = (payload.get("target") or "").strip()
-    force_refresh = bool(payload.get("force_refresh", False))
-
-    if not raw_input:
-        return jsonify({
-            "error": "Enter a GitHub username or public repository URL."
-        }), 400
-
     try:
-        owner, repo_name = parse_repository_input(raw_input)
-
-        # Analyse one repository.
-        if repo_name:
-            report = build_repo_report(
-                owner,
-                repo_name,
-                force_refresh=force_refresh
-            )
-
-            return jsonify({
-                "type": "repository",
-                "report": report
-            })
-
-        # Analyse a user's public repositories.
-        profile = github.get_user(owner)
-        repositories = github.get_user_repositories(owner)
-
-        summaries = []
-
-        for repo in repositories[:8]:
-            summaries.append(
-                build_repo_report(
-                    owner,
-                    repo["name"],
-                    repo_data=repo,
-                    force_refresh=force_refresh
-                )
-            )
-
-        average = (
-            round(
-                sum(item["score"] for item in summaries)
-                / len(summaries)
-            )
-            if summaries else 0
-        )
-
-        return jsonify({
-            "type": "profile",
-            "profile": {
-                "login": profile.get("login", owner),
-                "name": profile.get("name"),
-                "avatar_url": profile.get("avatar_url"),
-                "html_url": profile.get("html_url"),
-                "public_repos": profile.get(
-                    "public_repos",
-                    len(repositories)
-                )
-            },
-            "repositories": summaries,
-            "average_score": average,
-            "cached": any(
-                item.get("cached") for item in summaries
-            )
-        })
-
+        owner, repo = parse_repository_input(payload.get("query"))
+        data = get_profile(owner)
+        if repo:
+            data["selected_repository"] = owner + "/" + repo
+        return jsonify(data)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
+    except GitHubError as exc:
+        return jsonify({"error": str(exc), "status": exc.status_code}), 404 if exc.status_code == 404 else 503
 
-    except GitHubAPIError as exc:
-        return jsonify({"error": str(exc)}), exc.status_code
 
-
-@app.post("/api/demo")
-def demo():
-    owner = "octocat"
-
+@app.post("/api/repository")
+def repository():
+    payload = request.get_json(silent=True) or {}
     try:
-        profile = github.get_user(owner)
-        repositories = github.get_user_repositories(owner)
-
-        summaries = []
-
-        for repo in repositories[:8]:
-            summaries.append(
-                build_repo_report(
-                    owner,
-                    repo["name"],
-                    repo_data=repo
-                )
-            )
-
-        average = (
-            round(
-                sum(item["score"] for item in summaries)
-                / len(summaries)
-            )
-            if summaries else 0
-        )
-
-        return jsonify({
-            "type": "profile",
-            "profile": {
-                "login": profile.get("login", owner),
-                "name": profile.get("name"),
-                "avatar_url": profile.get("avatar_url"),
-                "html_url": profile.get("html_url"),
-                "public_repos": profile.get(
-                    "public_repos",
-                    len(repositories)
-                )
-            },
-            "repositories": summaries,
-            "average_score": average,
-            "cached": any(
-                item.get("cached") for item in summaries
-            ),
-            "demo": True
-        })
-
-    except GitHubAPIError as exc:
-        return jsonify({"error": str(exc)}), exc.status_code
+        owner, repo = parse_repository_input(payload.get("repository", ""))
+        if not repo:
+            return jsonify({"error": "Enter a repository URL or owner/repository pair."}), 400
+        return jsonify(detailed_report(owner, repo))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except GitHubError as exc:
+        return jsonify({"error": str(exc), "status": exc.status_code}), 404 if exc.status_code == 404 else 503
 
 
 @app.post("/api/compare")
 def compare():
     payload = request.get_json(silent=True) or {}
-
-    first = (payload.get("first") or "").strip()
-    second = (payload.get("second") or "").strip()
-
-    if not first or not second:
-        return jsonify({
-            "error": "Enter two repository URLs or owner/repository values."
-        }), 400
-
+    names = payload.get("repositories", [])
+    if len(names) != 2:
+        return jsonify({"error": "Choose exactly two repositories to compare."}), 400
     try:
-        owner_a, repo_a = parse_repository_input(first)
-        owner_b, repo_b = parse_repository_input(second)
-
-        if not repo_a or not repo_b:
-            raise ValueError(
-                "Comparison needs two repositories, for example owner/project."
-            )
-
-        first_report = build_repo_report(owner_a, repo_a)
-        second_report = build_repo_report(owner_b, repo_b)
-
-        return jsonify({
-            "repositories": [
-                first_report,
-                second_report
-            ]
-        })
-
+        results = []
+        demo_repositories = {item["full_name"].lower(): item for item in demo_data()["repositories"]}
+        for name in names:
+            owner, repo = parse_repository_input(name)
+            if not repo:
+                return jsonify({"error": "Each comparison item must be a repository URL or owner/repository pair."}), 400
+            full_name = f"{owner}/{repo}"
+            sample = demo_repositories.get(full_name.lower())
+            results.append(demo_report(sample) if sample else detailed_report(owner, repo))
+        return jsonify({"repositories": results})
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
-
-    except GitHubAPIError as exc:
-        return jsonify({"error": str(exc)}), exc.status_code
-
-
-def build_repo_report(
-    owner,
-    name,
-    repo_data=None,
-    force_refresh=False
-):
-    """
-    Build a repository readiness report.
-
-    Normal analysis uses a valid cached report.
-    Forced analysis fetches fresh GitHub information.
-    """
-
-    key = f"{owner.lower()}/{name.lower()}"
-
-    # Check SQLite cache unless fresh analysis was requested.
-    if not force_refresh:
-        cached_report = cache.get(key)
-
-        if cached_report:
-            cached_report["cached"] = True
-            return cached_report
-
-    # Fetch the latest repository information.
-    repo = repo_data or github.get_repository(owner, name)
-
-    readme = github.get_readme(owner, name)
-
-    commits = github.get_recent_commits(
-        owner,
-        name,
-        limit=30
-    )
-
-    contents = github.get_root_contents(owner, name)
-
-    workflows = github.get_workflows(owner, name)
-
-    # Calculate the readiness score.
-    report = analyse_repository(
-        repo,
-        readme,
-        contents,
-        workflows,
-        commits
-    )
-
-    # Add repository information to the report.
-    report["cached"] = False
-    report["owner"] = owner
-    report["name"] = name
-
-    report["full_name"] = repo.get(
-        "full_name",
-        key
-    )
-
-    report["html_url"] = repo.get(
-        "html_url",
-        f"https://github.com/{key}"
-    )
-
-    report["description"] = (
-        repo.get("description")
-        or "No repository description added yet."
-    )
-
-    report["language"] = (
-        repo.get("language")
-        or "Not specified"
-    )
-
-    report["stars"] = repo.get(
-        "stargazers_count",
-        0
-    )
-
-    report["forks"] = repo.get(
-        "forks_count",
-        0
-    )
-
-    report["topics"] = repo.get(
-        "topics",
-        []
-    )
-
-    report["updated_at"] = repo.get(
-        "updated_at"
-    )
-
-    report["default_branch"] = repo.get(
-        "default_branch",
-        "main"
-    )
-
-    report["commits"] = commits
-
-    report["activity"] = make_activity(
-        commits
-    )
-
-    report["license"] = (
-        repo.get("license") or {}
-    ).get(
-        "spdx_id",
-        "Not detected"
-    )
-
-    # Save the new report, replacing any older cached version.
-    cache.set(key, report)
-
-    return report
-
-
-def make_activity(commits):
-    from collections import Counter
-
-    counts = Counter()
-
-    for item in commits:
-        date = (
-            item.get("commit", {})
-            .get("author", {})
-            .get("date", "")
-        )[:10]
-
-        if date:
-            counts[date[:7]] += 1
-
-    return [
-        {
-            "month": month,
-            "count": count
-        }
-        for month, count in sorted(counts.items())
-    ]
-
-
-@app.errorhandler(404)
-def not_found(_error):
-    if request.path.startswith("/api/"):
-        return jsonify({
-            "error": "That API route was not found."
-        }), 404
-
-    return render_template("index.html"), 404
+    except GitHubError as exc:
+        return jsonify({"error": str(exc), "status": exc.status_code}), 404 if exc.status_code == 404 else 503
 
 
 if __name__ == "__main__":
-    app.run(
-        host="0.0.0.0",
-        port=int(os.getenv("PORT", 5000)),
-        debug=os.getenv("FLASK_DEBUG") == "1"
-    )
+    app.run(host="0.0.0.0", port=int(os.getenv("PORT", 5000)), debug=os.getenv("FLASK_DEBUG", "false").lower() == "true")

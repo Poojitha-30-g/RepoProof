@@ -1,0 +1,89 @@
+{
+  "profile": {
+    "login": "RepoProof Demo",
+    "name": "Sample GitHub Profile",
+    "bio": "A sample profile for exploring RepoProof without entering a real username.",
+    "avatar_url": "",
+    "html_url": "https://github.com/octocat",
+    "public_repos": 2
+  },
+  "repositories": [
+    {
+      "id": 101,
+      "name": "Hello-World",
+      "full_name": "octocat/Hello-World",
+      "description": "A simple sample repository for demonstrating project checks.",
+      "language": "Markdown",
+      "stargazers_count": 2500,
+      "forks_count": 1800,
+      "topics": [
+        "demo",
+        "getting-started"
+      ],
+      "updated_at": "2026-12-27T10:00:00Z",
+      "html_url": "https://github.com/octocat/Hello-World",
+      "homepage": "https://github.com/octocat/Hello-World",
+      "default_branch": "master",
+      "demo": {
+        "readme": "# Hello World\n\n## Overview\nA sample project.\n\n## Features\nA simple example.\n\n## Screenshots\nPreview image.\n\n## Setup\nClone the repository.\n\n## Tech Stack\nMarkdown.\n\n## Live Demo\nhttps://github.com/octocat/Hello-World",
+        "files": [
+          "README.md",
+          ".gitignore",
+          "LICENSE"
+        ],
+        "workflows": [],
+        "commits": [
+          {
+            "commit": {
+              "author": {
+                "date": "2026-12-27T10:00:00Z"
+              }
+            }
+          },
+          {
+            "commit": {
+              "author": {
+                "date": "2026-12-20T10:00:00Z"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": 102,
+      "name": "Spoon-Knife",
+      "full_name": "octocat/Spoon-Knife",
+      "description": "A sample repository with room for documentation and deployment improvements.",
+      "language": "HTML",
+      "stargazers_count": 12000,
+      "forks_count": 14000,
+      "topics": [
+        "demo",
+        "html"
+      ],
+      "updated_at": "2026-12-20T10:00:00Z",
+      "html_url": "https://github.com/octocat/Spoon-Knife",
+      "homepage": "",
+      "default_branch": "main",
+      "demo": {
+        "readme": "# Spoon-Knife\n\n## Overview\nA sample HTML repository.\n\n## Features\nBasic example content.\n\n## Setup\nOpen the project locally.\n\n## Tech Stack\nHTML and CSS.",
+        "files": [
+          "README.md",
+          "index.html",
+          ".gitignore"
+        ],
+        "workflows": [],
+        "commits": [
+          {
+            "commit": {
+              "author": {
+                "date": "2026-11-18T10:00:00Z"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

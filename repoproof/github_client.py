@@ -1,293 +1,98 @@
-"""
-RepoProof GitHub API client.
-
-Handles public GitHub API requests, optional authentication,
-rate limits, transient failures and unexpected responses.
-"""
-
-import base64
+"""A small GitHub REST client. Public endpoints work without authentication."""
 import os
-import time
-from datetime import datetime, timezone
-
 import requests
 
 
-class GitHubAPIError(Exception):
-    """A readable error returned by the GitHub API client."""
-
-    def __init__(self, message, status_code=502):
+class GitHubError(Exception):
+    def __init__(self, message, status_code=None, retry_after=None):
         super().__init__(message)
         self.status_code = status_code
+        self.retry_after = retry_after
 
 
 class GitHubClient:
-
     BASE_URL = "https://api.github.com"
 
-    def __init__(self, token=None, timeout=12, retries=1):
-
-        self.token = token or os.getenv("GITHUB_TOKEN")
-        self.timeout = timeout
-        self.retries = max(0, retries)
-
-    def _headers(self):
-
-        headers = {
+    def __init__(self, token=None, session=None):
+        self.session = session or requests.Session()
+        self.token = token if token is not None else os.getenv("GITHUB_TOKEN", "").strip()
+        self.session.headers.update({
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "RepoProof-GitHub-Analyzer"
-        }
-
+            "User-Agent": "RepoProof-student-project",
+        })
         if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
+            self.session.headers["Authorization"] = "Bearer " + self.token
 
-        return headers
-
-    @staticmethod
-    def _rate_limit_message(response):
-
-        reset = response.headers.get("X-RateLimit-Reset")
-        retry_after = response.headers.get("Retry-After")
-
-        if retry_after:
-            return (
-                "GitHub has temporarily limited requests. "
-                f"Please wait approximately {retry_after} seconds and try again."
-            )
-
-        if reset:
-            try:
-                reset_time = datetime.fromtimestamp(
-                    int(reset),
-                    tz=timezone.utc
-                )
-
-                readable_time = reset_time.strftime(
-                    "%d %b %Y, %H:%M UTC"
-                )
-
-                return (
-                    "GitHub API rate limit reached. "
-                    f"The limit is expected to reset at {readable_time}."
-                )
-
-            except (ValueError, TypeError, OverflowError, OSError):
-                pass
-
-        return (
-            "GitHub API rate limit reached. "
-            "Please try again later."
-        )
-
-    def _get(self, path, allow_missing=False):
-
-        url = f"{self.BASE_URL}{path}"
-
-        for attempt in range(self.retries + 1):
-
-            try:
-
-                response = requests.get(
-                    url,
-                    headers=self._headers(),
-                    timeout=self.timeout
-                )
-
-            except requests.Timeout:
-
-                if attempt < self.retries:
-                    time.sleep(0.4 * (attempt + 1))
-                    continue
-
-                raise GitHubAPIError(
-                    "GitHub took too long to respond. Please try again.",
-                    504
-                )
-
-            except requests.ConnectionError:
-
-                if attempt < self.retries:
-                    time.sleep(0.4 * (attempt + 1))
-                    continue
-
-                raise GitHubAPIError(
-                    "Could not connect to GitHub. Check your internet connection.",
-                    503
-                )
-
-            except requests.RequestException:
-
-                raise GitHubAPIError(
-                    "A network error occurred while contacting GitHub.",
-                    503
-                )
-
-            status = response.status_code
-
-            # Missing optional resources are allowed.
-            if status == 404 and allow_missing:
-                return None
-
-            if status == 404:
-                raise GitHubAPIError(
-                    "That public GitHub user or repository was not found.",
-                    404
-                )
-
-            # GitHub rate limits.
-            if status == 429:
-                raise GitHubAPIError(
-                    self._rate_limit_message(response),
-                    429
-                )
-
-            if status == 403:
-
-                remaining = response.headers.get(
-                    "X-RateLimit-Remaining"
-                )
-
-                if remaining == "0":
-                    raise GitHubAPIError(
-                        self._rate_limit_message(response)
-                        + " An optional GitHub token increases the API limit.",
-                        429
-                    )
-
-                raise GitHubAPIError(
-                    "GitHub refused this request. "
-                    "It may be a temporary secondary rate limit.",
-                    403
-                )
-
-            if status == 401:
-                raise GitHubAPIError(
-                    "GitHub authentication failed. "
-                    "Check your optional token configuration.",
-                    401
-                )
-
-            # Retry temporary GitHub server errors.
-            if status in (500, 502, 503, 504):
-
-                if attempt < self.retries:
-                    time.sleep(0.4 * (attempt + 1))
-                    continue
-
-                raise GitHubAPIError(
-                    "GitHub is temporarily experiencing problems. "
-                    "Please try again shortly.",
-                    503
-                )
-
-            if not response.ok:
-                raise GitHubAPIError(
-                    f"GitHub returned an unexpected response ({status}).",
-                    502
-                )
-
-            try:
-                return response.json()
-
-            except ValueError:
-                raise GitHubAPIError(
-                    "GitHub returned an unreadable response. Please retry.",
-                    502
-                )
-
-        raise GitHubAPIError(
-            "GitHub could not complete the request.",
-            503
-        )
-
-    def get_user(self, username):
-        return self._get(f"/users/{username}")
-
-    def get_user_repositories(self, username):
-
-        data = self._get(
-            f"/users/{username}/repos?sort=updated&per_page=30&type=public"
-        )
-
-        if not isinstance(data, list):
-            raise GitHubAPIError(
-                "GitHub returned an unexpected repository list.",
-                502
-            )
-
-        return [
-            repo for repo in data
-            if isinstance(repo, dict) and not repo.get("fork")
-        ]
-
-    def get_repository(self, owner, name):
-        return self._get(f"/repos/{owner}/{name}")
-
-    def get_readme(self, owner, name):
-
-        result = self._get(
-            f"/repos/{owner}/{name}/readme",
-            allow_missing=True
-        )
-
-        if not result:
-            return ""
-
-        if not isinstance(result, dict):
-            return ""
-
-        content = result.get("content", "")
-        encoding = result.get("encoding", "")
-
-        if not content or encoding != "base64":
-            return ""
-
+    def get(self, path, params=None):
         try:
+            response = self.session.get(self.BASE_URL + path, params=params, timeout=12)
+        except requests.RequestException as exc:
+            raise GitHubError("GitHub could not be reached. Check your internet connection; cached reports may still be available.") from exc
 
-            decoded = base64.b64decode(
-                content,
-                validate=False
-            )
+        # An expired optional token must never block anonymous public access.
+        if response.status_code == 401 and self.session.headers.get("Authorization"):
+            self.session.headers.pop("Authorization", None)
+            try:
+                response = self.session.get(self.BASE_URL + path, params=params, timeout=12)
+            except requests.RequestException as exc:
+                raise GitHubError("GitHub could not be reached. Check your connection.") from exc
 
-            return decoded.decode(
-                "utf-8",
-                errors="replace"
-            )
+        if response.status_code == 404:
+            raise GitHubError("That public GitHub user or repository was not found. Check the spelling and visibility.", 404)
+        if response.status_code in (403, 429):
+            remaining = response.headers.get("X-RateLimit-Remaining")
+            reset = response.headers.get("X-RateLimit-Reset")
+            if remaining == "0" or response.status_code == 429:
+                import datetime
+                wait_until = "later"
+                if reset:
+                    try:
+                        wait_until = datetime.datetime.fromtimestamp(int(reset), datetime.timezone.utc).strftime("%H:%M UTC")
+                    except (ValueError, OverflowError):
+                        pass
+                raise GitHubError(
+                    f"GitHub's public API rate limit has been reached. Try again after {wait_until}. "
+                    "RepoProof will use saved cache where possible; checks that cannot be fetched are marked Not checked.",
+                    response.status_code, reset,
+                )
+            raise GitHubError("GitHub temporarily declined this request. Please wait and retry.", response.status_code)
+        if response.status_code >= 500:
+            raise GitHubError("GitHub is temporarily unavailable. Please try again shortly.", response.status_code)
+        if not response.ok:
+            raise GitHubError(f"GitHub returned an unexpected response ({response.status_code}).", response.status_code)
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise GitHubError("GitHub returned an unreadable response.") from exc
 
-        except (ValueError, TypeError):
-            return ""
+    def profile(self, username):
+        return self.get(f"/users/{username}")
 
-    def get_root_contents(self, owner, name):
+    def repositories(self, username):
+        # Ask for only the six most recently updated repositories.
+        return self.get(f"/users/{username}/repos", {"sort": "updated", "direction": "desc", "per_page": 6, "type": "owner"})
 
-        result = self._get(
-            f"/repos/{owner}/{name}/contents",
-            allow_missing=True
-        )
+    def repository(self, owner, repo):
+        return self.get(f"/repos/{owner}/{repo}")
 
-        return result if isinstance(result, list) else []
+    def readme(self, owner, repo):
+        try:
+            result = self.get(f"/repos/{owner}/{repo}/readme")
+            import base64
+            return base64.b64decode(result.get("content", "")).decode("utf-8", errors="replace")
+        except GitHubError as exc:
+            if exc.status_code == 404:
+                return ""
+            raise
 
-    def get_workflows(self, owner, name):
+    def tree(self, owner, repo, branch):
+        try:
+            return self.get(f"/repos/{owner}/{repo}/git/trees/{branch}", {"recursive": "1"})
+        except GitHubError as exc:
+            if exc.status_code == 404:
+                return {"tree": [], "truncated": False}
+            raise
 
-        data = self._get(
-            f"/repos/{owner}/{name}/actions/workflows",
-            allow_missing=True
-        )
-
-        if not isinstance(data, dict):
-            return []
-
-        workflows = data.get("workflows", [])
-
-        return workflows if isinstance(workflows, list) else []
-
-    def get_recent_commits(self, owner, name, limit=30):
-
-        limit = max(1, min(int(limit), 100))
-
-        result = self._get(
-            f"/repos/{owner}/{name}/commits?per_page={limit}",
-            allow_missing=True
-        )
-
-        return result if isinstance(result, list) else []
+    def commits(self, owner, repo):
+        return self.get(f"/repos/{owner}/{repo}/commits", {"per_page": 30})

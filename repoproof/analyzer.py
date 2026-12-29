@@ -1,592 +1,155 @@
-"""
-RepoProof repository analysis engine.
-
-This module evaluates visible GitHub project-readiness signals.
-It uses transparent, rule-based checks and does not judge actual
-source-code quality or execute repository code.
-"""
-
-import re
-import textwrap
+"""Transparent scoring. Unavailable evidence is excluded, never treated as a failure."""
 from datetime import datetime, timezone
 
-
-# ---------------------------------------------------------
-# README SECTION DETECTION
-# ---------------------------------------------------------
-
 README_SECTIONS = {
-    "overview": [
-        "overview",
-        "about",
-        "introduction",
-        "project overview",
-        "project",
-        "what is this project"
-    ],
-    "features": [
-        "features",
-        "key features",
-        "main features",
-        "functionality"
-    ],
-    "screenshots": [
-        "screenshot",
-        "screenshots",
-        "demo",
-        "gallery",
-        "preview"
-    ],
-    "setup": [
-        "installation",
-        "setup",
-        "getting started",
-        "run locally",
-        "local development",
-        "how to run"
-    ],
-    "tech_stack": [
-        "tech stack",
-        "technologies",
-        "technology stack",
-        "built with",
-        "tools and technologies"
-    ],
-    "live_demo": [
-        "live demo",
-        "live site",
-        "deployment",
-        "demo link",
-        "deployed application"
-    ]
+    "overview": ["overview", "about", "introduction"],
+    "features": ["features"],
+    "screenshots": ["screenshots", "demo screenshots", "preview"],
+    "setup": ["installation", "setup", "getting started", "how to run"],
+    "tech_stack": ["tech stack", "technologies", "built with", "technology stack"],
+    "live_demo": ["live demo", "demo", "live link", "deployment"],
 }
+DEPLOY_FILES = {"dockerfile", "render.yaml", "vercel.json", "netlify.toml", "procfile", "fly.toml", "railway.json", "streamlit/config.toml"}
 
 
-def extract_markdown_headings(readme):
-    """
-    Extract actual Markdown headings.
+def _headings(text):
+    return [line.lstrip("#").strip().lower() for line in (text or "").splitlines() if line.lstrip().startswith("#")]
 
-    Examples:
-        # Overview
-        ## Features
-        ### Installation
 
-    Ordinary sentences containing words such as 'features'
-    are not treated as headings.
-    """
+def _check(key, label, points, status, detail, fix=""):
+    return {"key": key, "label": label, "status": status,
+            "passed": status == "passed", "points": points if status == "passed" else 0,
+            "max_points": points, "detail": detail, "fix": fix if status == "missing" else ""}
 
-    headings = []
 
-    for line in textwrap.dedent(readme or "").splitlines():
-
-        match = re.match(
-            r"^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$",
-            line
-        )
-
-        if match:
-
-            heading = match.group(1).strip().lower()
-
-            heading = re.sub(
-                r"\[([^\]]+)\]\([^)]+\)",
-                r"\1",
-                heading
-            )
-
-            heading = re.sub(r"[`*_~]", "", heading)
-
-            headings.append(heading.strip())
-
-    return headings
-
-
-def detect_readme_sections(readme):
-    """
-    Match extracted headings against the six expected categories.
-    """
-
-    headings = extract_markdown_headings(readme)
-
-    found = []
-
-    for section, aliases in README_SECTIONS.items():
-
-        matched = any(
-            heading == alias
-            or heading.startswith(alias + " ")
-            or heading.startswith(alias + ":")
-            for heading in headings
-            for alias in aliases
-        )
-
-        if matched:
-            found.append(section)
-
-    return found
-
-
-# ---------------------------------------------------------
-# ROOT FILE HELPERS
-# ---------------------------------------------------------
-
-def get_root_names(root_contents):
-    """
-    Return normalised names of files and directories in the
-    repository root.
-    """
-
-    names = set()
-
-    for item in root_contents or []:
-
-        name = item.get("name", "")
-
-        if isinstance(name, str) and name:
-            names.add(name.casefold())
-
-    return names
-
-
-def has_test_files(root_contents):
-    """
-    Detect common test files or a tests/test directory.
-
-    GitHub root-content data does not include the contents of
-    nested directories, so a tests directory is treated as
-    evidence that a test structure exists, not proof that
-    the tests are comprehensive or passing.
-    """
-
-    for item in root_contents or []:
-
-        name = item.get("name", "").casefold()
-        item_type = item.get("type", "")
-
-        if name in {"tests", "test"}:
-            return True
-
-        if item_type == "file":
-
-            if (
-                name.startswith("test_")
-                or name.endswith("_test.py")
-                or name.endswith(".test.js")
-                or name.endswith(".test.jsx")
-                or name.endswith(".test.ts")
-                or name.endswith(".test.tsx")
-                or name.endswith(".spec.js")
-                or name.endswith(".spec.ts")
-            ):
-                return True
-
-    return False
-
-
-def has_deployment_configuration(names):
-    """
-    Recognise common deployment configuration files.
-    """
-
-    deployment_files = {
-        "dockerfile",
-        "docker-compose.yml",
-        "docker-compose.yaml",
-        "render.yaml",
-        "vercel.json",
-        "netlify.toml",
-        "fly.toml",
-        "railway.json",
-        "railway.toml",
-        " Procfile".strip(),
-        "wrangler.toml",
-        "amplify.yml",
-        "app.yaml"
-    }
-
-    if names & deployment_files:
-        return True
-
-    if any(name.startswith(".streamlit") for name in names):
-        return True
-
-    return False
-
-
-def has_licence(repo, names):
-    """
-    Check GitHub licence metadata and common licence filenames.
-    """
-
-    if repo.get("license"):
-        return True
-
-    licence_names = {
-        "license",
-        "license.md",
-        "license.txt",
-        "licence",
-        "licence.md",
-        "licence.txt",
-        "copying",
-        "copying.md"
-    }
-
-    return bool(names & licence_names)
-
-
-# ---------------------------------------------------------
-# ACTIVITY DETECTION
-# ---------------------------------------------------------
-
-def has_recent_activity(repo):
-    """
-    Determine whether the repository was updated within 90 days.
-
-    A small seven-day allowance handles minor clock differences.
-    """
-
-    updated = (
-        repo.get("pushed_at")
-        or repo.get("updated_at")
-    )
-
-    if not updated:
-        return False
-
-    try:
-
-        date = datetime.fromisoformat(
-            updated.replace("Z", "+00:00")
-        )
-
-        if date.tzinfo is None:
-            date = date.replace(tzinfo=timezone.utc)
-
-        age_days = (
-            datetime.now(timezone.utc) - date
-        ).total_seconds() / 86400
-
-        return age_days <= 90
-
-    except (ValueError, TypeError, AttributeError):
-        return False
-
-
-# ---------------------------------------------------------
-# MAIN ANALYSIS ENGINE
-# ---------------------------------------------------------
-
-def analyse_repository(repo, readme, root_contents, workflows, commits):
-    """
-    Score visible project-readiness signals.
-
-    Maximum score: 100
-
-    Categories:
-        README:              40
-        Live demo:           10
-        Deployment:          10
-        Tests:               10
-        CI:                  10
-        Licence:               5
-        Gitignore:             5
-        Environment example:   5
-        Recent activity:       5
-
-    The function returns the same data structure expected by app.py.
-    """
-
+def analyse_repository(repo=None, readme=None, tree=None, commits=None,
+                       repo_available=True, readme_available=True,
+                       tree_available=True, commits_available=True):
+    """Score only checks for which GitHub supplied enough evidence."""
     repo = repo or {}
-    readme = readme or ""
-    root_contents = root_contents or []
+    tree = tree or []
     commits = commits or []
-
-    names = get_root_names(root_contents)
-
+    paths = {str(item.get("path", item.get("name", ""))).lower() for item in tree}
+    root_names = {path.split("/")[0] for path in paths}
+    headings = _headings(readme or "")
     checks = []
 
-
-    # -----------------------------------------------------
-    # COMMON CHECK CREATOR
-    # -----------------------------------------------------
-
-    def add(
-        key,
-        label,
-        points,
-        maximum,
-        passed,
-        success,
-        advice,
-        earned_points=None
-    ):
-
-        actual_points = (
-            points if passed else 0
-        )
-
-        # Allows genuine partial credit for README sections.
-        if earned_points is not None:
-            actual_points = earned_points
-
-        checks.append({
-
-            "key": key,
-
-            "label": label,
-
-            "points": actual_points,
-
-            "maximum": maximum,
-
-            "passed": bool(passed),
-
-            "reason": success if passed else advice,
-
-            "advice": "" if passed else advice
-
-        })
-
-
-    # -----------------------------------------------------
-    # 1. README EXISTS — 20 POINTS
-    # -----------------------------------------------------
-
-    has_readme = bool(readme.strip())
-
-    add(
-        "readme",
-        "README",
-        20,
-        20,
-        has_readme,
-        "A README file is available.",
-        "Add a README.md that explains what the project does."
-    )
-
-
-    # -----------------------------------------------------
-    # 2. README SECTIONS — 20 POINTS
-    # -----------------------------------------------------
-
-    section_hits = detect_readme_sections(readme)
-
-    total_sections = len(README_SECTIONS)
-
-    section_points = round(
-        20 * len(section_hits) / total_sections
-    )
-
-    missing_sections = [
-
-        section.replace("_", " ")
-
-        for section in README_SECTIONS
-
-        if section not in section_hits
-
-    ]
-
-    sections_passed = len(section_hits) >= 5
-
-    section_success = (
-        f"README contains {len(section_hits)} "
-        f"of {total_sections} useful Markdown sections."
-    )
-
-    section_advice = (
-        "Improve the README by adding these Markdown sections: "
-        + ", ".join(missing_sections)
-        + "."
-    )
-
-    add(
-        "readme_sections",
-        "README sections",
-        section_points,
-        20,
-        sections_passed,
-        section_success,
-        section_advice,
-        earned_points=section_points
-    )
-
-
-    # -----------------------------------------------------
-    # 3. LIVE DEMO — 10 POINTS
-    # -----------------------------------------------------
-
-    homepage = (
-        repo.get("homepage") or ""
-    ).strip()
-
-    valid_homepage = homepage.startswith(
-        ("https://", "http://")
-    )
-
-    add(
-        "live_demo",
-        "Live demo URL",
-        10,
-        10,
-        valid_homepage,
-        f"Repository homepage is configured: {homepage}",
-        "Add a deployed URL for your application to the GitHub repository About section."
-    )
-
-
-    # -----------------------------------------------------
-    # 4. DEPLOYMENT CONFIGURATION — 10 POINTS
-    # -----------------------------------------------------
-
-    deployment_found = has_deployment_configuration(names)
-
-    add(
-        "deployment",
-        "Deployment configuration",
-        10,
-        10,
-        deployment_found,
-        "A recognised deployment configuration file is present.",
-        "Add a deployment configuration such as Dockerfile, render.yaml, vercel.json or netlify.toml."
-    )
-
-
-    # -----------------------------------------------------
-    # 5. AUTOMATED TESTS — 10 POINTS
-    # -----------------------------------------------------
-
-    tests_found = has_test_files(root_contents)
-
-    add(
-        "tests",
-        "Automated tests",
-        10,
-        10,
-        tests_found,
-        "A test directory or recognisable test file is present.",
-        "Add automated tests for important project behaviour. A test folder alone does not prove that tests pass."
-    )
-
-
-    # -----------------------------------------------------
-    # 6. CONTINUOUS INTEGRATION — 10 POINTS
-    # -----------------------------------------------------
-
-    ci_found = bool(workflows)
-
-    add(
-        "ci",
-        "CI workflow",
-        10,
-        10,
-        ci_found,
-        "GitHub Actions workflow configuration was returned by GitHub.",
-        "Add a GitHub Actions workflow to run automated checks when code is pushed."
-    )
-
-
-    # -----------------------------------------------------
-    # 7. LICENCE — 5 POINTS
-    # -----------------------------------------------------
-
-    licence_found = has_licence(repo, names)
-
-    add(
-        "license",
-        "Licence",
-        5,
-        5,
-        licence_found,
-        "A repository licence is detected.",
-        "Add a licence file so others know how your code may be used."
-    )
-
-
-    # -----------------------------------------------------
-    # 8. GITIGNORE — 5 POINTS
-    # -----------------------------------------------------
-
-    gitignore_found = ".gitignore" in names
-
-    add(
-        "gitignore",
-        ".gitignore",
-        5,
-        5,
-        gitignore_found,
-        ".gitignore is present.",
-        "Add a .gitignore file for virtual environments, secrets and generated files."
-    )
-
-
-    # -----------------------------------------------------
-    # 9. ENVIRONMENT EXAMPLE — 5 POINTS
-    # -----------------------------------------------------
-
-    env_example_found = ".env.example" in names
-
-    add(
-        "env_example",
-        ".env.example",
-        5,
-        5,
-        env_example_found,
-        "An example environment file is present.",
-        "Add .env.example with placeholder variable names. Never include real secrets."
-    )
-
-
-    # -----------------------------------------------------
-    # 10. RECENT MAINTENANCE — 5 POINTS
-    # -----------------------------------------------------
-
-    recent = has_recent_activity(repo)
-
-    add(
-        "activity",
-        "Recent maintenance",
-        5,
-        5,
-        recent,
-        "Repository has activity within the last 90 days.",
-        "Review the project and make a meaningful maintenance commit if it is still active."
-    )
-
-
-    # -----------------------------------------------------
-    # FINAL SCORE
-    # -----------------------------------------------------
-
-    score = sum(
-        item["points"] for item in checks
-    )
-
-    passed = sum(
-        1 for item in checks if item["passed"]
-    )
-
-    maximum_score = sum(
-        item["maximum"] for item in checks
-    )
-
+    if not repo_available:
+        checks.append(_check("repository", "Repository metadata", 5, "unavailable",
+                             "Not checked: repository details could not be fetched."))
+    else:
+        checks.append(_check("repository", "Repository metadata", 5, "passed",
+                             "Public repository metadata was fetched."))
+
+    def evidence_check(key, label, points, available, passed, success, missing, fix):
+        status = "unavailable" if not available else ("passed" if passed else "missing")
+        detail = "Not checked / rate limited. This item does not reduce the score." if not available else (success if passed else missing)
+        checks.append(_check(key, label, points, status, detail, fix))
+
+    evidence_check("readme", "README is present", 10, readme_available,
+                   bool((readme or "").strip()), "README content was fetched.", "README is missing or empty.",
+                   "Add a README.md explaining the project and how to run it.")
+    labels = {"overview": "Project overview", "features": "Features section", "screenshots": "Screenshots or preview",
+              "setup": "Setup instructions", "tech_stack": "Technology stack", "live_demo": "Live demo section"}
+    for key, aliases in README_SECTIONS.items():
+        found = any(any(alias in heading for alias in aliases) for heading in headings)
+        evidence_check("readme_" + key, labels[key], 5, readme_available, found,
+                       "Section found in README headings.", "This section is not clearly present in README headings.",
+                       f"Add a '{labels[key]}' section to README.md.")
+
+    # A public demo link in the README is valid evidence too; it need not be
+    # duplicated in GitHub's optional homepage field.
+    live_demo_heading = next((index for index, heading in enumerate(headings)
+                              if any(alias in heading for alias in README_SECTIONS["live_demo"])), None)
+    readme_lines = (readme or "").splitlines()
+    readme_demo_url = False
+    if live_demo_heading is not None:
+        heading_line = next((i for i, line in enumerate(readme_lines) if line.lstrip().startswith("#") and
+                             readme_lines[i].lstrip("#").strip().lower() == headings[live_demo_heading]), None)
+        if heading_line is not None:
+            section_lines = []
+            for line in readme_lines[heading_line + 1:]:
+                if line.lstrip().startswith("#"):
+                    break
+                section_lines.append(line)
+            readme_demo_url = any("http://" in line or "https://" in line for line in section_lines)
+    homepage = bool(repo.get("homepage")) or readme_demo_url
+    evidence_check("homepage", "Live demo URL", 10, repo_available or readme_available, homepage,
+                   "A public demo URL was found in repository metadata or the README.", "No public demo URL was found.",
+                   "Deploy the project and add its public URL to the README or GitHub homepage field.")
+
+    deploy = any(path in DEPLOY_FILES or path.rsplit("/", 1)[-1] in DEPLOY_FILES for path in paths)
+    evidence_check("deployment", "Deployment configuration", 10, tree_available, deploy,
+                   "A recognised deployment configuration file was found.", "No recognised deployment file was found.",
+                   "Add a deployment file such as render.yaml, Dockerfile or vercel.json.")
+    tests = any(path == "tests" or path.startswith("tests/") or path == "test" or path.startswith("test/") or
+                ("test" in path.rsplit("/", 1)[-1] and path.endswith((".py", ".js", ".ts"))) for path in paths)
+    evidence_check("tests", "Automated tests", 10, tree_available, tests,
+                   "A tests folder or test file was found.", "No tests folder or obvious test file was found.",
+                   "Add a tests/ folder with automated tests for important logic.")
+    ci = any(path.startswith(".github/workflows/") for path in paths)
+    evidence_check("ci", "Continuous integration", 5, tree_available, ci,
+                   "A GitHub Actions workflow was found.", "No GitHub Actions workflow was found.",
+                   "Add a GitHub Actions workflow to run tests on each push.")
+    licence = any(path.rsplit("/", 1)[-1].startswith(("license", "licence")) for path in paths)
+    evidence_check("license", "Open-source licence", 5, tree_available, licence,
+                   "A licence file was found.", "No licence file was found.",
+                   "Add a LICENSE file and choose a suitable licence.")
+    gitignore = any(path.rsplit("/", 1)[-1] == ".gitignore" for path in paths)
+    evidence_check("gitignore", "Git ignore rules", 5, tree_available, gitignore,
+                   "A .gitignore file was found.", "No .gitignore file was found.",
+                   "Add a .gitignore for virtual environments, secrets and generated files.")
+    env_example = any(path.rsplit("/", 1)[-1] in {".env.example", ".env.sample"} for path in paths)
+    evidence_check("env_example", "Environment example", 5, tree_available, env_example,
+                   "An environment-variable example was found.", "No .env.example file was found.",
+                   "Add .env.example with variable names only; never include real secrets.")
+
+    recent = 0
+    for commit in commits:
+        date = commit.get("commit", {}).get("author", {}).get("date") or commit.get("commit", {}).get("committer", {}).get("date")
+        if date:
+            try:
+                parsed = datetime.fromisoformat(date.replace("Z", "+00:00"))
+                if 0 <= (datetime.now(timezone.utc) - parsed).days <= 30:
+                    recent += 1
+            except (ValueError, TypeError):
+                continue
+    evidence_check("activity", "Recent maintenance", 5, commits_available, recent > 0,
+                   f"{recent} commit(s) in the last 30 days.", "No commits were found in the last 30 days.",
+                   "Make a meaningful improvement and commit it when the project needs one.")
+
+    earned = sum(item["points"] for item in checks if item["status"] != "unavailable")
+    available = sum(item["max_points"] for item in checks if item["status"] != "unavailable")
+    total = sum(item["max_points"] for item in checks)
+    unavailable = sum(item["status"] == "unavailable" for item in checks)
+    passed = sum(item["status"] == "passed" for item in checks)
+    missing = sum(item["status"] == "missing" for item in checks)
+    score = round(earned / available * 100) if available else None
+    coverage = round(available / total * 100) if total else 0
+    grade = ("Strong" if score >= 80 else "Good" if score >= 65 else "In Progress" if score >= 45 else "Needs Work") if score is not None else "Not enough data"
     return {
-
-        "score": score,
-
-        "checks_passed": passed,
-
-        "checks_total": len(checks),
-
-        "checks": checks,
-
-        "fixes": [
-            item["advice"]
-            for item in checks
-            if not item["passed"]
-        ],
-
-        "commit_count": len(commits),
-
+        "score": score, "score_out_of": 100, "earned_points": earned,
+        "available_points": available, "total_points": total,
+        "coverage_percent": coverage, "partial": unavailable > 0,
+        "checks": checks, "passed_count": passed, "needs_attention": missing,
+        "unavailable_count": unavailable, "recent_commits": recent,
+        "grade": grade,
+        "score_note": (f"Partial report: {coverage}% of weighted checks could be verified. Unavailable checks are excluded, not scored as zero."
+                       if unavailable else "Complete report: all weighted checks were available. This checklist is not a judgement of project quality."),
     }
+
+
+def commit_activity(commits):
+    counts = {}
+    for commit in commits:
+        date = commit.get("commit", {}).get("author", {}).get("date") or commit.get("commit", {}).get("committer", {}).get("date")
+        if not date:
+            continue
+        try:
+            month = datetime.fromisoformat(date.replace("Z", "+00:00")).strftime("%Y-%m")
+        except ValueError:
+            continue
+        counts[month] = counts.get(month, 0) + 1
+    pairs = sorted(counts.items())[-12:]
+    return {"labels": [datetime.strptime(month, "%Y-%m").strftime("%b %y") for month, _ in pairs],
+            "values": [count for _, count in pairs]}
