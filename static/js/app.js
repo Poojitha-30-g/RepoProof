@@ -348,14 +348,27 @@ function renderOverview(data) {
     $("checksPassed").textContent = report.passed_count;
     $("checksAttention").textContent = report.needs_attention;
 
+    // Identify whether the current profile came from the bundled snapshot.
+    const isSnapshot =
+        state.profile?.source === "snapshot" ||
+        data.source === "snapshot";
+
+    const snapshotDate =
+        state.profile?.snapshot_updated_at ||
+        data.snapshot_updated_at;
+
     $("updatedAt").textContent =
-        `Updated ${safeDate(repo.updated_at)}`;
+        isSnapshot
+            ? `Cached report · ${safeDate(snapshotDate)}`
+            : `Updated ${safeDate(repo.updated_at)}`;
 
     $("checkCount").textContent =
         `${report.checks.length} checks`;
 
     $("lastAnalysed").textContent =
-        ageLabel(data.cache_age || 0);
+        isSnapshot
+            ? `Cached · ${safeDate(snapshotDate)}`
+            : ageLabel(data.cache_age || 0);
 
     const scoredReports = Object.values(state.reports)
         .map((item) => item.report)
@@ -948,7 +961,17 @@ async function analyseProfile() {
 
         renderCompare();
 
-        if (data.profile_partial) {
+        if (data.source === "snapshot") {
+            $("updatedAt").textContent =
+                `Cached report · ${safeDate(data.snapshot_updated_at)}`;
+
+            $("lastAnalysed").textContent =
+                `Cached · ${safeDate(data.snapshot_updated_at)}`;
+
+            showToast(
+                `Showing cached Poojitha-30-g profile · updated ${safeDate(data.snapshot_updated_at)}.`
+            );
+        } else if (data.profile_partial) {
             showToast(
                 "Profile loaded, but some repository data could not be checked."
             );
