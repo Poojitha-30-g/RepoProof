@@ -1,147 +1,302 @@
-# RepoProof — Code and Interview Explanation
+# RepoProof — How I Built It and How It Works
 
-This document explains the project in beginner-friendly language.
+## 1. Why I built RepoProof
 
-## 1. What a recruiter sees when the page opens
+When students build projects, uploading the code to GitHub is only one part of the work. A recruiter or another developer should also be able to understand what the project does, how to run it, where to find the live demo and whether it has been tested.
 
-The browser automatically calls `/api/demo`. Flask reads `data/demo_profile.json` from the deployed application and builds reports from that bundled sample data. This route makes no GitHub API requests. The search field stays empty, and the page is immediately useful even if GitHub is rate-limited or unreachable. The demo profile is clearly sample data, not a real user account.
+I built RepoProof to make that process easier.
 
-## 2. What happens when someone searches for a profile?
+It analyses public GitHub repositories and gives a structured report showing what is already present, what is missing and what could be improved before showcasing a project.
 
-1. The browser sends the entered GitHub username to `POST /api/profile`.
-2. Flask checks SQLite for the profile and repository-list responses.
-3. If a fresh cache entry exists, RepoProof reuses it. Otherwise, it calls GitHub's public REST API.
-4. GitHub returns the profile and repositories sorted by recently updated.
-5. RepoProof keeps only six repositories and returns their summary cards.
-6. It does **not** download README files, trees or commits for all six repositories yet.
+It is not an AI code reviewer. It checks visible repository evidence using a transparent checklist.
 
-This first step is deliberately light. It avoids spending several API requests on repositories the visitor may never open.
+## 2. What happens when someone opens the website?
 
-## 3. What happens when a repository is opened?
+I wanted the application to be useful even when GitHub's API is unavailable.
 
-The browser sends the selected `owner/repository` to `POST /api/repository`. Flask retrieves four separate kinds of evidence:
+So, when someone opens RepoProof:
 
-- Repository metadata (description, homepage, default branch and similar fields).
-- README text.
-- Git tree (file and folder paths, including `.github/workflows`).
-- Recent commits.
+1. The frontend sends a request to `/api/demo`.
+2. Flask reads the bundled `data/demo_profile.json` file.
+3. The application displays a sample dashboard.
+4. No GitHub API request is needed for this initial demo.
 
-Each response has its own SQLite cache key. For example, a README response is stored under a key similar to `readme:owner/repository`, while the tree is stored under `tree:owner/repository:branch`. That lets RepoProof reuse the README even if the commit cache has expired.
+Visitors can explore the dashboard, score breakdown, checklist and comparison feature without entering a GitHub username.
 
-If GitHub returns a rate-limit or network error, RepoProof stops making further uncached detail requests during that report. It tries stale cached data for the remaining endpoints. If no saved response exists, the affected check becomes unavailable.
+The **Try Demo Profile** button loads the same sample data again.
 
-## 4. How the score avoids false zeros
+The demo is separate from my actual GitHub profile.
 
-`repoproof/analyzer.py` uses three statuses:
+## 3. What happens when someone searches for a GitHub profile?
 
-- `passed`: the data was available and the requirement was found.
-- `missing`: the data was available but the requirement was not found.
-- `unavailable`: the data could not be fetched.
+When a visitor enters a GitHub username or profile URL:
 
-Only passed and missing checks contribute to the denominator. Unavailable checks are not counted as zero. The response includes:
+1. The frontend sends the input to `POST /api/profile`.
+2. Flask validates the input.
+3. The application checks its SQLite cache.
+4. If fresh cached data is available, it reuses that data.
+5. Otherwise, it requests the profile and public repository list from GitHub.
+6. It returns up to six recently updated repositories.
 
-- `score`: earned points divided by available points, or `None` if nothing could be checked.
-- `coverage_percent`: how much of the total weighted checklist was available.
-- `partial`: whether any check was unavailable.
-- `unavailable_count`: how many checks could not be verified.
+At this stage, RepoProof does not download README files, repository trees or commits for every repository.
 
-A missing README is a genuine missing item if GitHub successfully answered that the README endpoint has no README. A README that could not be downloaded because of a rate limit is unavailable instead.
+I kept profile loading lightweight to reduce unnecessary API requests.
 
-## 5. File-by-file guide
+### What if GitHub is rate-limited?
+
+GitHub limits the number of requests that can be made, especially when using its API without authentication.
+
+RepoProof handles this by trying cached information when possible.
+
+I also added a bundled snapshot of my GitHub profile in:
+
+`data/poojitha_profile_snapshot.json`
+
+This snapshot can be used when a live refresh of the configured owner profile fails because of a rate limit or another request error.
+
+The snapshot is a fallback, not a replacement for live GitHub data. Its information may become outdated, so it should not be treated as a real-time profile.
+
+The sample demo and owner profile snapshot serve different purposes.
+
+## 4. What happens when a repository is opened?
+
+Detailed analysis starts only after a visitor selects a repository.
+
+Flask retrieves the following evidence:
+
+- **Repository metadata:** Description, homepage, default branch and other available details.
+- **README:** Checks whether the README exists and contains useful sections.
+- **Git tree:** Checks for files and folders such as tests, deployment configuration and GitHub Actions workflows.
+- **Recent commits:** Retrieves recent activity for the repository.
+
+Each type of response has its own SQLite cache entry.
+
+This means the README cache can still be useful even if the commit cache has expired.
+
+If GitHub returns a rate-limit or network error, RepoProof avoids repeatedly making unnecessary requests. It tries older cached information where available.
+
+If evidence cannot be retrieved, the corresponding check is marked unavailable.
+
+## 5. How does the scoring system work?
+
+One important part of this project was making the score understandable.
+
+I did not want the application to give a low score simply because GitHub failed to respond.
+
+So, I implemented three check statuses in `repoproof/analyzer.py`.
+
+### Passed
+
+The evidence was successfully retrieved and the requirement was found.
+
+The check earns its allocated points.
+
+### Missing
+
+The evidence was successfully retrieved, but the requirement was not found.
+
+The check earns zero points, and the application suggests what can be improved.
+
+### Unavailable
+
+The application could not retrieve the evidence.
+
+This check is excluded from the score denominator instead of being treated as a failure.
+
+### How is the final score calculated?
+
+`Score = Earned points / Available points × 100`
+
+RepoProof also displays evidence coverage:
+
+`Coverage = Available points / 100`
+
+For example, suppose 70 weighted points could be checked and 49 points were earned.
+
+The score becomes:
+
+`49 / 70 × 100 = 70/100`
+
+The evidence coverage is 70%.
+
+This tells the visitor that the score is based on only part of the checklist.
+
+If no checks can be completed, the application displays `—` instead of incorrectly showing zero.
+
+## 6. What does RepoProof check?
+
+The scoring system contains 100 weighted points.
+
+| Repository check | Points |
+|---|---:|
+| Repository metadata | 5 |
+| README present | 10 |
+| README sections | 30 |
+| Public live demo URL | 10 |
+| Deployment configuration | 10 |
+| Automated tests | 10 |
+| Continuous integration | 5 |
+| Licence | 5 |
+| `.gitignore` | 5 |
+| `.env.example` | 5 |
+| Recent maintenance | 5 |
+| **Total** | **100** |
+
+The README checks look for an overview, features, screenshots, setup instructions, technology stack and live demo information.
+
+These checks verify repository evidence. They do not execute the project's tests or prove that a deployment is functioning.
+
+## 7. How I organised the project
+
+I separated the application into smaller files so that each part has a clear responsibility.
 
 ### `app.py`
 
-This is the Flask application entry point. It defines the browser routes and JSON API routes:
+This is the main Flask application.
 
-- `/` displays the dashboard.
-- `/api/health` reports app status and confirms that a token is not required.
-- `/api/demo` loads local sample data without contacting GitHub.
-- `/api/profile` loads a profile and up to six recent repository summaries.
-- `/api/repository` lazily loads detailed checks for one repository.
-- `/api/compare` creates two reports and returns a side-by-side comparison.
+It connects the frontend to the backend and defines the main routes:
 
-`fetch_cached()` handles normal fresh-cache reads, GitHub requests and stale-cache fallback. `_endpoint()` does this for each individual detailed API response. `get_profile()` deliberately fetches only profile and repository-list data. `detailed_report()` runs only after a repository is opened.
+- `/` — Opens the dashboard.
+- `/api/health` — Reports application health.
+- `/api/demo` — Loads the bundled sample dashboard.
+- `/api/profile` — Searches a GitHub profile.
+- `/api/repository` — Generates a detailed repository report.
+- `/api/compare` — Compares two repositories.
+
+It also handles profile loading, caching and fallback behaviour.
 
 ### `repoproof/github_client.py`
 
-Contains the small wrapper around GitHub's public REST API. The optional token is read from `GITHUB_TOKEN` on the server. If a configured token has expired and GitHub responds with 401, the client removes that Authorization header and retries anonymously. Rate limits, missing repositories and network failures become readable `GitHubError` messages.
+This file communicates with GitHub's public REST API.
+
+It handles API responses and converts errors such as rate limits, missing repositories and network failures into readable application errors.
+
+A GitHub token can optionally be supplied through a server-side environment variable.
 
 ### `repoproof/cache.py`
 
-Stores JSON responses in SQLite. Each cache entry has a key, JSON payload, save time and its own expiry. `get()` can return fresh data or stale data when the caller explicitly allows it. `set()` saves or replaces a response.
+This file manages the SQLite cache.
+
+It stores API responses as JSON and gives individual entries their own expiry times.
+
+This helps avoid repeating requests when previously retrieved information is still usable.
 
 ### `repoproof/analyzer.py`
 
-Contains the scoring rules. It does not call GitHub. It receives evidence from Flask and turns that evidence into passed, missing or unavailable checks. This separation makes the score easy to test without an internet connection.
+This file contains the scoring rules.
+
+It receives repository evidence and decides whether each check passed, is missing or is unavailable.
+
+Keeping the scoring logic separate makes it easier to test.
 
 ### `repoproof/repository.py`
 
-Validates user input and extracts a GitHub owner and optional repository name from usernames, `owner/repo` values and GitHub URLs.
+This file validates user input and extracts repository owners and names from GitHub usernames, repository names and URLs.
 
 ### `templates/index.html`
 
-Defines the dashboard layout: search bar, repository list, score gauge, score breakdown, checklist, fix suggestions, commit chart and comparison panel.
+Contains the dashboard structure, including the search area, repository cards, score display, checklist, activity chart and comparison panel.
 
 ### `static/css/style.css`
 
-Contains the dashboard styling, responsive layout and theme styles.
+Contains the visual design, responsive layout and light and dark themes.
 
 ### `static/js/app.js`
 
-Connects the buttons and dashboard to Flask API routes. It renders repository cards, updates the report, draws the chart and displays comparison results. On every fresh page visit it clears the search field and automatically loads the bundled demo profile. The Try Demo Profile button reloads that same local sample data. Live profile analysis happens only after a visitor enters a username or repository URL and clicks Analyse Profile.
+Connects the dashboard to the Flask API.
 
-### `data/demo_profile.json`
+It handles search actions, repository selection, report rendering, charts and comparisons. It also loads the offline demo when the page opens.
 
-Bundled public sample data. The demo does not call GitHub, so it still works when the API limit is exhausted or the network is offline.
+### `data/`
+
+Contains two separate JSON files:
+
+- `demo_profile.json` — Bundled sample profile used by the offline demo.
+- `poojitha_profile_snapshot.json` — A fallback snapshot of the configured owner's GitHub profile.
 
 ### `tests/`
 
-Automated tests check input parsing, score calculation, unavailable evidence, partial coverage, cache behaviour, optional token fallback, rate-limit messages and API routes.
+Contains automated tests for API routes, scoring, repository parsing, caching and GitHub client behaviour.
 
-## 6. How the score works
+## 8. Why I used SQLite caching
 
-There are 100 weighted points in total. For every check:
+Every GitHub API request consumes part of the available request allowance.
 
-- If the evidence is present, the check passes and earns its points.
-- If the evidence is fetched and absent, the check is missing and earns zero.
-- If the evidence could not be fetched, the check is unavailable and its points are removed from the denominator for this partial report.
+Without caching, repeatedly opening the same profile or repository could generate unnecessary requests.
 
-For example, suppose 70 weighted points were available and 49 were earned. The visible score is `49 / 70 × 100 = 70/100`, with `70%` evidence coverage. It is not presented as a complete 70-point report.
+I used SQLite because it is lightweight and works well for this project.
 
-NoticeMitra sanity-check fixture: the public repository evidence checked on 29 December 2026 supports all weighted checks. The README introduction and its `About the Project` heading satisfy the overview check, and the README live-demo URL is accepted as demo evidence. Therefore 100/100 is justified for that checked snapshot. The automated test then removes `.env.example` and verifies the score falls to 95/100, proving the score is not hard-coded or automatically set to 100.
+I also gave different types of information different cache expiry times because profile information, README content and recent commits do not necessarily need to be refreshed at the same frequency.
 
-## 7. Why no compulsory GitHub token?
+This combination of caching, lazy loading and offline demo support makes RepoProof less dependent on continuous GitHub API access.
 
-Public repositories can be read through GitHub's unauthenticated REST API. Anonymous access has a smaller request allowance, so RepoProof uses a six-repository limit, lazy detail loading and SQLite caching. A token can be added to the server environment to increase the allowance, but the project does not depend on one and never stores a token in frontend code.
+## 9. How I tested the application
 
-## 8. Interview explanation (about two minutes)
+I added automated tests to check important application behaviour without depending on live GitHub requests.
 
-"RepoProof is a GitHub Project Verification and Recruiter Readiness Analyzer. I built it to help students check whether their public repositories are documented, deployed, tested and maintained before adding them to a resume.
+The tests cover:
 
-The application is built with Python, Flask, JavaScript and SQLite. When a user enters a GitHub username, it loads the profile and the six most recently updated public repositories. Detailed checks are lazy-loaded only when a repository is opened, which reduces unnecessary GitHub API calls.
+- Username and repository URL validation.
+- Score calculation.
+- Missing and unavailable evidence.
+- Partial report calculations.
+- SQLite cache storage and expiry.
+- GitHub API rate-limit handling.
+- Optional token behaviour.
+- Offline demo loading.
+- Repository comparison.
+- Lazy loading of repository details.
+- Owner profile snapshot fallback.
 
-It checks README sections, live demo links, deployment files, tests, CI workflows, licence, Git ignore rules, environment examples and recent commits. The score is transparent: each check has a fixed weight and a reason. If GitHub rate-limits a request, RepoProof marks that check as not checked instead of treating it as a failure. It also uses SQLite caching and bundled demo data so the application remains useful when live API access is limited.
+To run the tests locally:
 
-I learned how to integrate a REST API, design a cache, handle rate limits, separate analysis logic from API code, and test the scoring rules." 
+```bash
+source .venv/bin/activate
+python -m unittest discover -s tests -v
+```
 
-## 8. Interview questions
+The current local test suite contains 30 tests.
 
-**Why did you limit the profile to six repositories?**  
-To keep the initial profile request lightweight. Detailed API calls are made only for repositories the user opens.
+## 10. Two-minute project explanation for interviews
 
-**Why cache each endpoint separately?**  
-The README, tree and commits can have different expiry times. Separate keys let one cached response remain useful even if another has expired.
+"RepoProof is a GitHub Project Verification and Recruiter Readiness Analyzer that I developed to help students check whether their GitHub projects are ready to showcase to recruiters.
 
-**What is a partial score?**  
-A score calculated only from checks that RepoProof could verify. The UI also shows evidence coverage so the reader knows it is incomplete.
+It analyses public repositories and checks important things such as README documentation, live demo links, deployment configuration, automated tests, CI workflows, licences and recent maintenance.
 
-**Does a missing check mean GitHub rate-limited the app?**  
-No. Missing means the data was fetched and the item was absent. Unavailable means the data could not be fetched.
+I built the backend using Python and Flask, with JavaScript for the frontend and SQLite for caching.
 
-**Why not require a GitHub token?**  
-Public repositories are readable anonymously. A token is optional for a higher request allowance, but caching and lazy loading reduce the need for it.
+One challenge was handling GitHub API rate limits. I addressed this using separate cache entries, lazy loading and fallback data. I also made sure that unavailable evidence is not treated as a failed check, so the scoring remains transparent.
 
+Another feature is the offline demo, which allows visitors to explore the application without making GitHub API requests.
 
-## Why the dashboard opens in demo mode
+Through this project, I gained practical experience with REST APIs, Flask, SQLite, frontend-backend integration, error handling and automated testing."
 
-The frontend calls the local `/api/demo` endpoint as soon as the page loads. This endpoint reads `data/demo_profile.json` from the deployed application and does not call GitHub. It gives visitors a complete sample dashboard to explore even when the shared anonymous GitHub API allowance is exhausted. The username search field is cleared on startup and live analysis happens only after the visitor submits a username or repository URL. Demo data is labelled as sample data and must not be presented as a real user's repository results.
+## 11. Current limitations
+
+There are a few things RepoProof does not attempt to do:
+
+- It does not execute repository tests.
+- It does not determine whether source code is correct or secure.
+- It does not guarantee that a live demo is functioning simply because a URL exists.
+- GitHub's anonymous API limits can temporarily affect live searches.
+- Very large Git trees may be truncated by GitHub.
+- The owner profile snapshot can become outdated.
+- SQLite cache persistence depends on the hosting filesystem.
+
+These limitations are important because the score represents visible repository evidence, not the overall quality of a software project.
+
+## 12. What I would improve next
+
+Some improvements I would like to explore include:
+
+- Better handling of truncated Git trees.
+- Conditional GitHub API requests using ETags.
+- PDF report export.
+- More detailed README link and screenshot validation.
+- Additional repository verification checks.
+
+## 13. Project links
+
+- GitHub Repository: https://github.com/Poojitha-30-g/RepoProof
+- Live Demo: https://repoproof.onrender.com
+- Developer GitHub Profile: https://github.com/Poojitha-30-g
