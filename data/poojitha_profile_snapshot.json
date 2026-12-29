@@ -1,8 +1,9 @@
 {
-  "snapshot_updated_at": "2026-12-29T16:00:00+05:30",
+  "snapshot_updated_at": "2026-12-29T18:00:00+05:30",
+  "snapshot_note": "Bundled fallback containing the six repositories confirmed by the owner. Repository metadata not independently confirmed is left blank.",
   "profile": {
     "login": "Poojitha-30-g",
-    "name": null,
+    "name": "Siva Sai Poojitha",
     "bio": null,
     "avatar_url": "https://avatars.githubusercontent.com/u/233727670?v=4",
     "html_url": "https://github.com/Poojitha-30-g",
@@ -15,14 +16,14 @@
       "id": 1516323833,
       "name": "RepoProof",
       "full_name": "Poojitha-30-g/RepoProof",
-      "description": null,
-      "language": null,
-      "stargazers_count": null,
-      "forks_count": null,
+      "description": "A GitHub project verification and recruiter-readiness analyzer that evaluates repositories based on README quality, deployment, testing, project hygiene, and recent activity.",
+      "language": "Python",
+      "stargazers_count": 0,
+      "forks_count": 0,
       "topics": [],
       "updated_at": null,
       "html_url": "https://github.com/Poojitha-30-g/RepoProof",
-      "homepage": null,
+      "homepage": "https://repoproof.onrender.com",
       "default_branch": "main"
     },
     {
