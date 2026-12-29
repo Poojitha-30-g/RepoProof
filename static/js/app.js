@@ -80,12 +80,64 @@ function renderRepoList() {
 }
 function renderChart(activity) {
   if (typeof Chart === "undefined") return;
-  if (state.chart) state.chart.destroy();
+
+  if (state.chart) {
+    state.chart.destroy();
+    state.chart = null;
+  }
+
+  const dark = document.body.classList.contains("dark");
+  const textColor = dark ? "#c5d2e3" : "#526176";
+  const gridColor = dark ? "#34465f" : "#e7edf3";
+
   state.chart = new Chart($("activityChart"), {
-    type:"bar",
-    data:{labels:activity.labels || [], datasets:[{data:activity.values || [], backgroundColor:"#159f98", borderRadius:4}]},
-    options:{responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}},
-      scales:{x:{grid:{display:false}},y:{beginAtZero:true,ticks:{precision:0}}}}
+    type: "bar",
+    data: {
+      labels: activity.labels || [],
+      datasets: [{
+        label: "Commits",
+        data: activity.values || [],
+        backgroundColor: dark ? "#27b8aa" : "#159f98",
+        borderRadius: 5,
+        maxBarThickness: 24,
+        categoryPercentage: 0.58,
+        barPercentage: 0.65
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: dark ? "#263850" : "#14213d",
+          titleColor: "#ffffff",
+          bodyColor: "#ffffff",
+          padding: 10,
+          displayColors: false
+        }
+      },
+      scales: {
+        x: {
+          grid: { display: false },
+          ticks: {
+            color: textColor,
+            maxRotation: 0,
+            autoSkip: true
+          },
+          border: { display: false }
+        },
+        y: {
+          beginAtZero: true,
+          ticks: {
+            precision: 0,
+            color: textColor
+          },
+          grid: { color: gridColor },
+          border: { display: false }
+        }
+      }
+    }
   });
 }
 function renderOverview(data) {

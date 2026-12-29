@@ -66,3 +66,158 @@ body { overflow-x:hidden; }
   .break-row { grid-template-columns:76px minmax(0,1fr) 48px; font-size:11px; }
   .score-details { font-size:13px; }
 }
+
+/* RepoProof UI polish: dark mode contrast and layout */
+body.dark {
+  --bg: #0b1220;
+  --surface: #172438;
+  --ink: #f1f5fb;
+  --muted: #b1bfd2;
+  --line: #34465f;
+  --soft: #22334a;
+  --shadow: 0 8px 24px rgba(0,0,0,.18);
+}
+
+body.dark .topbar nav a,
+body.dark .side-heading button,
+body.dark .card-heading button,
+body.dark .repo-details,
+body.dark .project-copy p,
+body.dark .project-meta,
+body.dark .fine-print,
+body.dark .muted,
+body.dark .search-hints,
+body.dark footer {
+  color: #b8c7da;
+}
+
+body.dark .repo-item,
+body.dark .card,
+body.dark .search-panel,
+body.dark .compare-item,
+body.dark .comparison-result,
+body.dark .how-steps article {
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+body.dark .repo-item.selected {
+  background: #173e43;
+  border-color: #21b8aa;
+}
+
+body.dark .repo-item h4,
+body.dark .card h3,
+body.dark .project-title h1,
+body.dark .side-heading h3,
+body.dark .compare-item-head b,
+body.dark .check-row,
+body.dark .fix-top,
+body.dark .activity-footer b,
+body.dark .comparison-row,
+body.dark .how-steps article b {
+  color: #f1f5fb;
+}
+
+body.dark .repo-item p,
+body.dark .fix-item p,
+body.dark .score-foot small,
+body.dark .top-stat small,
+body.dark .user-label small,
+body.dark .activity-footer small {
+  color: #b1bfd2;
+}
+
+body.dark .search-box,
+body.dark .compare-inputs input {
+  background: #101c2d;
+  border-color: #465a75;
+}
+
+body.dark .search-box input,
+body.dark .compare-inputs input {
+  color: #f1f5fb;
+}
+
+body.dark .search-box input::placeholder,
+body.dark .compare-inputs input::placeholder {
+  color: #9aacc3;
+}
+
+body.dark .secondary-button,
+body.dark .outline-button {
+  background: #22334a;
+  border-color: #526782;
+  color: #f1f5fb;
+}
+
+body.dark .status-tag,
+body.dark .score-status,
+body.dark .active-pill {
+  background: #174b43;
+  color: #9af0d5;
+}
+
+body.dark .count-pill,
+body.dark .project-meta span,
+body.dark .comparison-head {
+  background: #293c55;
+  color: #e4edf8;
+}
+
+body.dark .break-track,
+body.dark .mini-track {
+  background: #34465f;
+}
+
+body.dark .check-row,
+body.dark .fix-item,
+body.dark .score-foot div {
+  border-color: #34465f;
+}
+
+body.dark .tip-card {
+  background: #40351e;
+  border-color: #77602e;
+  color: #ffe3a1;
+}
+
+body.dark .tip-card p {
+  color: #f0dba9;
+}
+
+body.dark .impact-pill {
+  background: #49375f;
+  color: #e4c7ff;
+}
+
+body.dark .impact-tag {
+  background: #51401f;
+  color: #ffe0a0;
+}
+
+body.dark .text-link,
+body.dark footer a {
+  color: #5ee0d0;
+}
+
+/* Consistent chart dimensions */
+.chart-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  height: 145px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.chart-wrap canvas {
+  display: block;
+  max-width: 100%;
+}
+
+@media (max-width: 760px) {
+  .chart-wrap {
+    height: 165px;
+  }
+}
