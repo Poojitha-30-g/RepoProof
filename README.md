@@ -6,13 +6,15 @@ It is a transparent checklist, not an AI judgement of code quality and not a gua
 
 ## What's improved in this version
 
+- **Demo-first landing page:** every fresh visit automatically loads the bundled sample dashboard. The search field starts empty. Recruiters can explore the app without waiting for GitHub or spending API requests.
+
 - **No compulsory token:** public GitHub REST API works without a token. `GITHUB_TOKEN` is optional and read only from the server environment.
 - **Fewer API calls:** loading a profile fetches profile information and only the six most recently updated public repositories. It does not analyse every repository.
 - **Lazy detailed analysis:** README, repository tree and commit checks are fetched only after a repository is opened.
 - **Per-endpoint SQLite cache:** profile, repository list, repository metadata, README, tree and commits have separate cache keys and expiry times.
 - **Stale-cache fallback:** when GitHub is unavailable or rate-limited, saved data is reused when possible.
 - **Honest partial scores:** a check that cannot be fetched is shown as **Not checked / rate limited**. It is excluded from the score denominator rather than counted as zero.
-- **Demo mode:** bundled sample data loads without any GitHub API request.
+- **Demo mode:** bundled sample data loads automatically on page open without any GitHub API request; the Try Demo Profile button reloads it at any time.
 - **Repository comparison:** compare any two public `owner/repository` names or GitHub URLs. Demo repositories can be compared offline.
 
 ## Features
@@ -74,7 +76,7 @@ I checked the public `Poojitha-30-g/NoticeMitra` repository on 29 December 2026.
 
 A fresh cache entry avoids a GitHub request. If a request fails, RepoProof tries the stale entry. Once an endpoint signals a rate limit or network failure, RepoProof does not keep making further uncached detail requests in that same report; it checks whether older cached responses are available instead.
 
-The anonymous GitHub API has a limited request allowance. This design reduces usage, but cannot guarantee uninterrupted live access if many visitors share the same server IP. A token can increase the allowance, but is optional. Do not commit a token to GitHub.
+The anonymous GitHub API has a limited request allowance. This design reduces usage, but cannot guarantee uninterrupted live access if many visitors share the same server IP. The landing page and bundled demo remain available independently of GitHub API availability. A token can increase the allowance, but is optional. Do not commit a token to GitHub.
 
 ## Tech stack
 
@@ -158,6 +160,10 @@ Never place a real token in frontend JavaScript or commit it to the repository.
 7. Open the generated Render URL and test **Try Demo Profile** first.
 
 Render's free filesystem may be ephemeral. SQLite cache entries can disappear after a restart or redeploy. This affects cache persistence, not the bundled demo data or the app's ability to make public API requests.
+
+### Live demo reliability
+
+The homepage loads the bundled sample profile from the local application package before any live GitHub search is requested. This means the dashboard, score breakdown, checklist, activity chart and demo comparison can be explored while GitHub is rate-limited or offline. The profile search box remains blank and does not silently submit the site owner's username. Live GitHub analysis is an optional user-initiated action; because anonymous API limits are shared by the hosting IP, live lookups can still be temporarily unavailable.
 
 ## Limitations
 

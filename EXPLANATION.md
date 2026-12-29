@@ -2,7 +2,11 @@
 
 This document explains the project in beginner-friendly language.
 
-## 1. What happens when someone searches for a profile?
+## 1. What a recruiter sees when the page opens
+
+The browser automatically calls `/api/demo`. Flask reads `data/demo_profile.json` from the deployed application and builds reports from that bundled sample data. This route makes no GitHub API requests. The search field stays empty, and the page is immediately useful even if GitHub is rate-limited or unreachable. The demo profile is clearly sample data, not a real user account.
+
+## 2. What happens when someone searches for a profile?
 
 1. The browser sends the entered GitHub username to `POST /api/profile`.
 2. Flask checks SQLite for the profile and repository-list responses.
@@ -13,7 +17,7 @@ This document explains the project in beginner-friendly language.
 
 This first step is deliberately light. It avoids spending several API requests on repositories the visitor may never open.
 
-## 2. What happens when a repository is opened?
+## 3. What happens when a repository is opened?
 
 The browser sends the selected `owner/repository` to `POST /api/repository`. Flask retrieves four separate kinds of evidence:
 
@@ -26,7 +30,7 @@ Each response has its own SQLite cache key. For example, a README response is st
 
 If GitHub returns a rate-limit or network error, RepoProof stops making further uncached detail requests during that report. It tries stale cached data for the remaining endpoints. If no saved response exists, the affected check becomes unavailable.
 
-## 3. How the score avoids false zeros
+## 4. How the score avoids false zeros
 
 `repoproof/analyzer.py` uses three statuses:
 
@@ -43,7 +47,7 @@ Only passed and missing checks contribute to the denominator. Unavailable checks
 
 A missing README is a genuine missing item if GitHub successfully answered that the README endpoint has no README. A README that could not be downloaded because of a rate limit is unavailable instead.
 
-## 4. File-by-file guide
+## 5. File-by-file guide
 
 ### `app.py`
 
@@ -84,7 +88,7 @@ Contains the dashboard styling, responsive layout and theme styles.
 
 ### `static/js/app.js`
 
-Connects the buttons and dashboard to Flask API routes. It renders repository cards, updates the report, draws the chart and displays comparison results. The initial search field is empty; demo mode is loaded only after clicking its button.
+Connects the buttons and dashboard to Flask API routes. It renders repository cards, updates the report, draws the chart and displays comparison results. On every fresh page visit it clears the search field and automatically loads the bundled demo profile. The Try Demo Profile button reloads that same local sample data. Live profile analysis happens only after a visitor enters a username or repository URL and clicks Analyse Profile.
 
 ### `data/demo_profile.json`
 
@@ -94,7 +98,7 @@ Bundled public sample data. The demo does not call GitHub, so it still works whe
 
 Automated tests check input parsing, score calculation, unavailable evidence, partial coverage, cache behaviour, optional token fallback, rate-limit messages and API routes.
 
-## 5. How the score works
+## 6. How the score works
 
 There are 100 weighted points in total. For every check:
 
@@ -106,11 +110,11 @@ For example, suppose 70 weighted points were available and 49 were earned. The v
 
 NoticeMitra sanity-check fixture: the public repository evidence checked on 29 December 2026 supports all weighted checks. The README introduction and its `About the Project` heading satisfy the overview check, and the README live-demo URL is accepted as demo evidence. Therefore 100/100 is justified for that checked snapshot. The automated test then removes `.env.example` and verifies the score falls to 95/100, proving the score is not hard-coded or automatically set to 100.
 
-## 6. Why no compulsory GitHub token?
+## 7. Why no compulsory GitHub token?
 
 Public repositories can be read through GitHub's unauthenticated REST API. Anonymous access has a smaller request allowance, so RepoProof uses a six-repository limit, lazy detail loading and SQLite caching. A token can be added to the server environment to increase the allowance, but the project does not depend on one and never stores a token in frontend code.
 
-## 7. Interview explanation (about two minutes)
+## 8. Interview explanation (about two minutes)
 
 "RepoProof is a GitHub Project Verification and Recruiter Readiness Analyzer. I built it to help students check whether their public repositories are documented, deployed, tested and maintained before adding them to a resume.
 
@@ -136,3 +140,8 @@ No. Missing means the data was fetched and the item was absent. Unavailable mean
 
 **Why not require a GitHub token?**  
 Public repositories are readable anonymously. A token is optional for a higher request allowance, but caching and lazy loading reduce the need for it.
+
+
+## Why the dashboard opens in demo mode
+
+The frontend calls the local `/api/demo` endpoint as soon as the page loads. This endpoint reads `data/demo_profile.json` from the deployed application and does not call GitHub. It gives visitors a complete sample dashboard to explore even when the shared anonymous GitHub API allowance is exhausted. The username search field is cleared on startup and live analysis happens only after the visitor submits a username or repository URL. Demo data is labelled as sample data and must not be presented as a real user's repository results.
