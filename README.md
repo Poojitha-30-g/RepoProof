@@ -1,113 +1,219 @@
-# RepoProof — GitHub Project Verification & Recruiter Readiness
+# RepoProof
 
-**Live Demo:** https://repoproof.onrender.com  
-**GitHub Repository:** https://github.com/Poojitha-30-g/RepoProof
+### GitHub Project Verification & Recruiter Readiness Analyzer
 
-RepoProof helps students evaluate whether their public GitHub repositories are ready to showcase to recruiters. It checks documentation, deployment evidence, tests, CI, repository hygiene and recent maintenance.
+**Live Demo:** https://repoproof.onrender.com\
+**Source Code:** https://github.com/Poojitha-30-g/RepoProof\
+**Developer:** [Poojitha](https://github.com/Poojitha-30-g)
 
-It is a transparent checklist, not an AI judgement of code quality or a guarantee of recruiter selection.
+RepoProof helps students review the public GitHub projects they plan to
+showcase to recruiters. Enter a GitHub username or repository link to
+check whether a project has clear documentation, setup instructions, a
+demo link, deployment files, tests and other useful project evidence.
+
+The idea is simple: make it easier to see what is already in place and
+what could be improved before sharing a project.
+
+> RepoProof is an evidence-based checklist. It does not run or judge
+> source code, and its score is not a guarantee of recruiter selection.
+
+------------------------------------------------------------------------
+
+## Try the live application
+
+**[Open RepoProof](https://repoproof.onrender.com)**
+
+You can explore the dashboard without signing in.
+
+1.  Open the live demo. A sample dashboard loads automatically.
+2.  Select **Try Demo Profile** to reload the sample data.
+3.  Enter a public GitHub username, profile URL or repository URL.
+4.  Select a repository to view its detailed report.
+5.  Use the comparison section to compare two public repositories.
+
+The offline demo uses bundled sample data, so it does not depend on
+GitHub's API. Live repository analysis uses GitHub's public REST API.
 
 ## Features
 
-- **Demo-first dashboard:** A sample dashboard loads automatically when the application opens.
-- **No compulsory GitHub token:** Public GitHub repositories can be analysed anonymously.
-- **Profile search:** Search using a GitHub username, profile URL or repository URL.
-- **Six recent repositories:** Profile loading is lightweight and does not analyse every repository.
-- **Lazy detailed analysis:** README, file tree and commit checks run when a repository is opened.
-- **Repository verification:** Checks README sections, live demo evidence, deployment files, tests, CI, licence, `.gitignore` and `.env.example`.
-- **Transparent scoring:** Every check has a status, weight and actionable explanation.
-- **Partial reports:** Unavailable evidence is not incorrectly treated as a failed check.
-- **SQLite caching:** Individual GitHub responses are cached with separate expiry times.
-- **Rate-limit handling:** Uses available cached data or the bundled profile snapshot when appropriate.
-- **Repository comparison:** Compare two public repositories side by side.
-- **Light and dark themes:** Switch the dashboard appearance.
+-   **Demo-first dashboard:** Explore a sample report without signing
+    in.
+-   **GitHub profile search:** Search using a username, profile URL or
+    repository URL.
+-   **Recent repositories:** View up to six recently updated public
+    repositories.
+-   **On-demand analysis:** Detailed checks run only when a repository
+    is opened.
+-   **README checks:** Review project overview, features, screenshots,
+    setup, technology stack and demo information.
+-   **Repository checks:** Look for deployment configuration, tests, CI
+    workflows, licence, `.gitignore` and `.env.example`.
+-   **Transparent scoring:** Each check is marked as passed, missing or
+    unavailable, with an explanation.
+-   **Evidence coverage:** See how much of the checklist RepoProof could
+    verify.
+-   **Repository comparison:** Compare two public repositories side by
+    side.
+-   **Light and dark themes:** Choose the dashboard appearance.
 
-## Try the application
+## What RepoProof checks
 
-1. Open the [RepoProof Live Demo](https://repoproof.onrender.com).
-2. Explore the sample dashboard that loads automatically.
-3. Select **Try Demo Profile** to reload the sample data.
-4. Enter a GitHub username or repository URL to analyse public GitHub data.
-5. Select a repository to open its detailed report.
-6. Use the comparison feature to compare two repositories.
+The checklist has 100 weighted points.
 
-The demo profile is sample data. It is independent of the live GitHub API.
+  ------------------------------------------------------------------------
+  Check                 What it looks for                           Points
+  --------------------- --------------------- ----------------------------
+  Repository metadata   Whether repository                               5
+                        details can be        
+                        retrieved             
 
-## Scoring model
+  README                Whether a README is                             10
+                        present               
 
-RepoProof uses a 100-point weighted checklist.
+  README sections       Overview, features,                             30
+                        screenshots, setup,   
+                        technology stack and  
+                        live demo information 
 
-| Check | Points |
-|---|---:|
-| Repository metadata available | 5 |
-| README present | 10 |
-| Six README sections (5 points each) | 30 |
-| Public live demo URL | 10 |
-| Deployment configuration | 10 |
-| Automated tests | 10 |
-| Continuous integration | 5 |
-| Licence | 5 |
-| `.gitignore` | 5 |
-| `.env.example` | 5 |
-| Recent maintenance | 5 |
-| **Total** | **100** |
+  Live demo URL         A public demo link in                           10
+                        repository metadata   
+                        or the README         
 
-### Check statuses
+  Deployment            Recognised deployment                           10
+                        configuration files   
 
-- **Passed:** Evidence was retrieved and the requirement was found.
-- **Missing:** Evidence was retrieved, but the requirement was absent.
-- **Unavailable:** Evidence could not be retrieved because of an API, network or access issue.
+  Automated tests       A tests folder or                               10
+                        recognisable test     
+                        file                  
 
-The score is calculated as:
+  Continuous            A GitHub Actions                                 5
+  integration           workflow              
 
-`Earned points / Available points × 100`
+  Licence               A licence file                                   5
 
-Evidence coverage is:
+  Git ignore rules      A `.gitignore` file                              5
 
-`Available points / 100`
+  Environment example   An `.env.example` or                             5
+                        `.env.sample` file    
 
-Unavailable checks are excluded from the score denominator. If no checks are available, the score is displayed as `—`, not `0/100`.
+  Recent maintenance    Recent commit                                    5
+                        activity              
 
-Always interpret a partial score together with its evidence coverage.
+  **Total**                                                        **100**
+  ------------------------------------------------------------------------
 
-## GitHub API and caching
+### Understanding the report
 
-RepoProof uses the public GitHub REST API.
+-   **Passed:** Evidence was retrieved and the requirement was found.
+-   **Missing:** Evidence was retrieved, but the requirement was not
+    found. RepoProof suggests what could be improved.
+-   **Unavailable:** RepoProof could not retrieve the evidence. This is
+    not treated as a failure.
 
-| Data | When fetched | Cache expiry |
-|---|---|---:|
-| Profile | Profile search | 12 hours |
-| Repository list | Profile search | 6 hours |
-| Repository metadata | Repository opened | 12 hours |
-| README | Repository opened | 24 hours |
-| Git tree | Repository opened | 24 hours |
-| Recent commits | Repository opened | 3 hours |
+The score uses only checks that were available:
 
-The application limits initial profile results to six repositories. Detailed analysis is performed only when a repository is selected.
+`Score = Earned points / Available points × 100`
 
-When GitHub is rate-limited or unavailable, RepoProof attempts to reuse cached information. It also includes a bundled profile snapshot for the configured owner account, so that profile can still be displayed when a live refresh fails.
+Evidence coverage shows how much of the full checklist could be checked:
 
-The bundled sample demo and owner profile snapshot are separate data sources.
+`Coverage = Available points / 100 × 100`
 
-Anonymous GitHub API limits are shared by visitors using the same hosting IP. A token can increase the allowance, but is optional.
+Always read the score together with its evidence coverage. A complete
+report means all checks were available; it does not mean every check
+passed.
 
 ## Technology stack
 
-- Python 3
-- Flask
-- HTML
-- CSS
-- JavaScript
-- GitHub REST API
-- SQLite
-- Chart.js
-- Requests
-- Gunicorn
-- Render
+-   **Backend:** Python, Flask
+-   **Frontend:** HTML, CSS, JavaScript
+-   **GitHub integration:** GitHub REST API
+-   **Caching:** SQLite
+-   **Charts:** Chart.js
+-   **HTTP requests:** Requests
+-   **Production server:** Gunicorn
+-   **Hosting:** Render
+
+## How it works
+
+1.  When the website opens, the frontend requests `/api/demo`. Flask
+    loads bundled sample data, so visitors can explore the dashboard
+    without making a GitHub API request.
+2.  When someone searches for a profile, Flask validates the input and
+    retrieves the public profile and up to six repositories.
+3.  Detailed analysis starts when a repository is selected. RepoProof
+    requests its metadata, README, file tree and recent commits.
+4.  The analyzer applies the weighted checklist and returns the score,
+    evidence coverage and explanations.
+5.  SQLite caches individual GitHub responses to reduce repeat requests.
+
+GitHub API limits can affect live searches. RepoProof uses cached
+information where available and includes a bundled owner-profile
+snapshot as a fallback. A server-side `GITHUB_TOKEN` can be configured
+to increase the API request allowance; it is optional. Never put a real
+token in frontend code or commit it to the repository.
+
+## Run locally
+
+### 1. Clone the repository
+
+``` bash
+git clone https://github.com/Poojitha-30-g/RepoProof.git
+cd RepoProof
+```
+
+### 2. Create and activate a virtual environment
+
+``` bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+### 3. Install dependencies
+
+``` bash
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+### 4. Start the application
+
+``` bash
+python app.py
+```
+
+Open **http://127.0.0.1:5000** in your browser.
+
+## Run automated tests
+
+With the virtual environment activated:
+
+``` bash
+python -m unittest discover -s tests -v
+```
+
+The test suite covers input validation, scoring, unavailable evidence,
+caching, GitHub client behaviour, rate-limit handling, the offline demo,
+repository comparison and lazy loading.
+
+## Deploy on Render
+
+This repository includes a `render.yaml` configuration.
+
+1.  Push the repository to GitHub.
+2.  In Render, create a **Web Service** and connect this repository.
+3.  Select the Python runtime.
+4.  Set the build command to `pip install -r requirements.txt`.
+5.  Set the start command to `gunicorn app:app`.
+6.  Deploy and open the generated service URL.
+7.  Check `/api/health` and try the offline demo before testing live
+    GitHub searches.
+
+The app can use an optional `GITHUB_TOKEN` environment variable. Add it
+through Render's Environment settings. Do not add the token to GitHub.
 
 ## Project structure
 
-```text
+``` text
 RepoProof/
 ├── app.py
 ├── repoproof/
@@ -124,9 +230,6 @@ RepoProof/
 │   ├── demo_profile.json
 │   └── poojitha_profile_snapshot.json
 ├── tests/
-│   ├── test_api.py
-│   ├── test_core.py
-│   └── test_github_client.py
 ├── .env.example
 ├── .gitignore
 ├── Procfile
@@ -136,134 +239,25 @@ RepoProof/
 └── EXPLANATION.md
 ```
 
-## Run locally on Ubuntu
+For a deeper walkthrough of the design, API flow, caching, scoring logic
+and limitations, see **[EXPLANATION.md](EXPLANATION.md)**.
 
-Clone the repository:
+## Current limitations
 
-```bash
-git clone https://github.com/Poojitha-30-g/RepoProof.git
-cd RepoProof
-```
+-   RepoProof checks for evidence; it does not execute a repository's
+    tests.
+-   Finding a demo URL does not prove that the demo itself is working.
+-   It does not replace a manual code review or security review.
+-   GitHub API rate limits and network availability can affect live
+    analysis.
+-   Very large Git trees may be truncated by GitHub.
+-   The bundled owner-profile snapshot can become outdated.
+-   SQLite cache persistence depends on the hosting filesystem.
 
-Create and activate a virtual environment:
+## Project links
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-```
-
-Install dependencies:
-
-```bash
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-```
-
-Start the application:
-
-```bash
-python app.py
-```
-
-Open:
-
-http://127.0.0.1:5000
-
-## Run automated tests
-
-Activate the virtual environment and run:
-
-```bash
-python -m unittest discover -s tests -v
-```
-
-The test suite covers:
-
-- GitHub username and repository URL parsing.
-- Three-state scoring.
-- Partial reports and evidence coverage.
-- SQLite cache behaviour.
-- Optional GitHub token behaviour.
-- Rate-limit and network error handling.
-- Offline demo functionality.
-- Repository comparison.
-- Lazy repository loading.
-- Bundled owner profile snapshot and rate-limit fallback.
-
-## Environment variables
-
-See `.env.example`.
-
-| Variable | Purpose |
-|---|---|
-| `GITHUB_TOKEN` | Optional server-side GitHub token |
-| `CACHE_TTL_HOURS` | Default cache expiry fallback |
-| `PORT` | Application port; supplied by Render |
-| `FLASK_DEBUG` | Enable local development debugging |
-
-Never put a real GitHub token in frontend JavaScript or commit it to GitHub.
-
-## Deploy on Render
-
-1. Push the project to GitHub.
-2. Open the [Render Dashboard](https://dashboard.render.com).
-3. Create a new Web Service.
-4. Connect the RepoProof GitHub repository.
-5. Select the Python runtime.
-6. Set the build command:
-
-   `pip install -r requirements.txt`
-
-7. Set the start command:
-
-   `gunicorn app:app`
-
-8. Deploy the application.
-9. Open the generated URL and test the demo before testing live GitHub searches.
-
-No GitHub token is compulsory.
-
-**Deployment note:** Render's free filesystem may be ephemeral. SQLite cache entries may disappear after a restart or redeploy. The bundled JSON files remain part of the deployed application.
-
-## Limitations
-
-- Anonymous GitHub API limits are shared by visitors using the same deployment IP.
-- A partial score must be interpreted with its evidence coverage.
-- Large Git trees may be truncated by GitHub.
-- Presence checks do not execute tests or validate actual deployment health.
-- Repository checks do not replace manual code review.
-- Recent activity is based on the latest commit data returned by GitHub.
-- SQLite cache persistence depends on the hosting filesystem.
-
-## Future improvements
-
-- Better detection of truncated Git trees.
-- Conditional GitHub requests using ETags.
-- Exportable PDF reports.
-- More robust README link and screenshot validation.
-- Additional repository verification checks.
-
-## License
-
-MIT. See the repository's licence file for the applicable terms.
-
-## Author
-
-**Poojitha**
-
-- GitHub: https://github.com/Poojitha-30-g
-- Project: https://github.com/Poojitha-30-g/RepoProof
-- Live Demo: https://repoproof.onrender.com
-```
-
-### 2. Save and verify
-
-Save the file using **Ctrl + S**.
-
-Then run:
-
-```bash
-git diff --check
-```
-
-Send me the output. Next I'll give you the complete updated `EXPLANATION.md`, then we'll do the final local and live-demo checks before pushing.
+-   **Live application:** https://repoproof.onrender.com
+-   **GitHub repository:** https://github.com/Poojitha-30-g/RepoProof
+-   **Developer profile:** https://github.com/Poojitha-30-g
+-   **Technical explanation:**
+    https://github.com/Poojitha-30-g/RepoProof/blob/main/EXPLANATION.md
