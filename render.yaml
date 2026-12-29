@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: repoproof
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: GITHUB_TOKEN
+        sync: false

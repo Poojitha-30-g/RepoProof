@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>RepoProof — GitHub Project Readiness</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+
+<body>
+
+<header class="topbar">
+
+    <a class="brand" href="/">
+        <span class="brand-mark">✓</span>
+
+        <span>
+            <b>Repo<span>Proof</span></b>
+            <small>Prove your GitHub projects are recruiter-ready</small>
+        </span>
+    </a>
+
+    <nav>
+        <a class="active" href="#dashboard">Dashboard</a>
+        <a href="#repositories">Repositories</a>
+        <a href="#reports">Reports</a>
+        <a href="#how">How it works</a>
+        <a href="#recruiters">For Recruiters</a>
+    </nav>
+
+    <button id="themeToggle" class="icon-button" aria-label="Toggle theme">
+        ◐
+    </button>
+
+</header>
+
+
+<main class="page" id="dashboard">
+
+    <!-- SEARCH PANEL -->
+
+    <section class="search-panel">
+
+        <div class="search-row">
+
+            <div class="input-wrap">
+                <span>◉</span>
+
+                <input
+                    id="targetInput"
+                    type="text"
+                    placeholder="GitHub username or repository URL"
+                    autocomplete="off"
+                >
+            </div>
+
+
+            <button class="button primary" id="analyseButton">
+                Analyse Profile <span>→</span>
+            </button>
+
+
+            <!-- NEW: FORCE REFRESH BUTTON -->
+
+            <button class="button secondary" id="refreshButton">
+                ↻ Refresh Analysis
+            </button>
+
+
+            <button class="button secondary" id="demoButton">
+                ✨ Try Demo Profile
+            </button>
+
+
+            <div class="quick-stats">
+
+                <div>
+                    <b id="repoCount">—</b>
+                    <small>Repos analysed</small>
+                </div>
+
+                <div>
+                    <b id="averageScore">—</b>
+                    <small>Avg. score</small>
+                </div>
+
+                <div>
+                    <b id="lastAnalysed">—</b>
+                    <small>Last analysed</small>
+                </div>
+
+            </div>
+
+        </div>
+
+
+        <div class="privacy-line">
+            ♧ Public repositories only
+            <i>•</i>
+            No GitHub login required
+            <i>•</i>
+            Uses GitHub API
+
+            <span id="cacheStatus"></span>
+        </div>
+
+    </section>
+
+
+    <!-- ERROR MESSAGE -->
+
+    <div id="message" class="message hidden"></div>
+
+
+    <!-- MAIN WORKSPACE -->
+
+    <section class="workspace">
+
+
+        <!-- REPOSITORY SIDEBAR -->
+
+        <aside class="repo-sidebar">
+
+            <div class="section-heading">
+
+                <h3>
+                    Your Repositories
+                    <span class="count" id="repoBadge">0</span>
+                </h3>
+
+                <span class="muted">Sorted by recent</span>
+
+            </div>
+
+
+            <div id="repoList" class="repo-list">
+
+                <div class="empty-card">
+                    Enter a GitHub username or try the demo profile
+                    to see public repositories.
+                </div>
+
+            </div>
+
+
+            <div class="tip-card">
+
+                <b>💡 Recruiter tip</b>
+
+                <p>
+                    A clear README, a working demo and visible tests
+                    make it easier for someone to understand your work.
+                </p>
+
+            </div>
+
+        </aside>
+
+
+
+        <!-- MAIN CONTENT -->
+
+        <section class="main-content">
+
+
+            <!-- WELCOME SCREEN -->
+
+            <div id="welcome" class="welcome-card">
+
+                <div class="welcome-icon">🛡️</div>
+
+                <h2>
+                    Make your GitHub work easier to review.
+                </h2>
+
+                <p>
+                    RepoProof checks public project signals and turns
+                    them into a transparent improvement plan.
+                    Start with your GitHub username or explore the demo.
+                </p>
+
+                <button class="button primary" id="welcomeDemo">
+                    Explore demo profile →
+                </button>
+
+            </div>
+
+
+
+            <!-- ANALYSIS REPORT -->
+
+            <div id="reportArea" class="hidden">
+
+
+                <!-- PROJECT INFORMATION -->
+
+                <section class="project-banner">
+
+                    <div class="project-icon">📣</div>
+
+                    <div class="project-title">
+
+                        <div>
+                            <h2 id="projectName">Repository</h2>
+
+                            <span class="pill public">
+                                ● Public
+                            </span>
+                        </div>
+
+                        <p id="projectDescription"></p>
+
+                        <div class="tags" id="projectTags"></div>
+
+                    </div>
+
+
+                    <a
+                        id="githubLink"
+                        class="button secondary"
+                        target="_blank"
+                        rel="noopener"
+                    >
+                        ◉ View on GitHub
+                    </a>
+
+                </section>
+
+
+
+                <!-- SCORE OVERVIEW -->
+
+                <div class="overview-grid">
+
+
+                    <article class="card score-card">
+
+                        <div class="eyebrow">
+                            RECRUITER READINESS
+                        </div>
+
+
+                        <div class="score-ring" id="scoreRing">
+
+                            <strong id="scoreValue">0</strong>
+
+                            <span>/100</span>
+
+                        </div>
+
+
+                        <span class="score-label" id="scoreLabel">
+                            Awaiting analysis
+                        </span>
+
+
+                        <div class="score-foot">
+
+                            <div>
+                                <b id="passedCount">0</b>
+                                <small>Checks passed</small>
+                            </div>
+
+                            <div>
+                                <b id="attentionCount">0</b>
+                                <small>Needs attention</small>
+                            </div>
+
+                            <div>
+                                <b>✓</b>
+                                <small>Rule based</small>
+                            </div>
+
+                        </div>
+
+                    </article>
+
+
+
+                    <!-- SCORE BREAKDOWN -->
+
+                    <article class="card breakdown-card">
+
+                        <div class="card-heading">
+
+                            <h3>Score Breakdown</h3>
+
+                            <a href="#checklist">
+                                View details ›
+                            </a>
+
+                        </div>
+
+                        <div id="breakdown"></div>
+
+                    </article>
+
+                </div>
+
+
+
+                <!-- CHECKLIST, FIXES AND ACTIVITY -->
+
+                <div class="detail-grid">
+
+
+                    <article class="card checklist-card" id="checklist">
+
+                        <div class="card-heading">
+
+                            <h3>Readiness checklist</h3>
+
+                            <span class="count" id="checkCount">
+                                0 checks
+                            </span>
+
+                        </div>
+
+                        <div id="checklistItems"></div>
+
+                    </article>
+
+
+
+                    <article class="card fixes-card">
+
+                        <div class="card-heading">
+
+                            <h3>✨ Fix Checklist</h3>
+
+                            <span class="pill soft" id="fixCount">
+                                0 actions
+                            </span>
+
+                        </div>
+
+                        <div id="fixItems"></div>
+
+                    </article>
+
+
+
+                    <!-- COMMIT ACTIVITY -->
+
+                    <article class="card activity-card">
+
+                        <div class="card-heading">
+
+                            <h3>Commit Activity</h3>
+
+                            <span class="pill live">
+                                ● Recent
+                            </span>
+
+                        </div>
+
+
+                        <canvas id="activityChart" height="160"></canvas>
+
+
+                        <div class="activity-foot">
+
+                            <b id="commitCount">0</b>
+
+                            <span>
+                                recent commits returned by GitHub
+                            </span>
+
+                        </div>
+
+
+                        <div id="recentCommits" class="recent-commits"></div>
+
+                    </article>
+
+                </div>
+
+
+
+                <!-- REPOSITORY COMPARISON -->
+
+                <article class="card compare-card" id="reports">
+
+                    <div class="card-heading">
+
+                        <div>
+
+                            <h3>Compare repositories</h3>
+
+                            <p class="muted">
+                                Compare public project signals side by side.
+                            </p>
+
+                        </div>
+
+                    </div>
+
+
+                    <div class="compare-form">
+
+                        <input
+                            id="compareFirst"
+                            type="text"
+                            placeholder="owner/project-one"
+                        >
+
+                        <input
+                            id="compareSecond"
+                            type="text"
+                            placeholder="owner/project-two"
+                        >
+
+                        <button class="button primary" id="compareButton">
+                            Compare →
+                        </button>
+
+                    </div>
+
+
+                    <div id="compareResults"></div>
+
+                </article>
+
+
+            </div>
+
+        </section>
+
+    </section>
+
+
+
+    <!-- INFORMATION SECTIONS -->
+
+    <section class="bottom-info" id="how">
+
+        <div>
+
+            <h3>How RepoProof works</h3>
+
+            <p>
+                It reads public GitHub repository metadata, README content,
+                root files, workflows and recent commits.
+                A fixed checklist awards points for visible signals.
+            </p>
+
+        </div>
+
+
+        <div id="recruiters">
+
+            <h3>For students and recruiters</h3>
+
+            <p>
+                This is a review aid, not a hiring decision.
+                Scores do not measure code quality, originality,
+                teamwork or a developer's potential.
+            </p>
+
+        </div>
+
+    </section>
+
+
+
+    <footer>
+
+        RepoProof · Built with Flask, the GitHub REST API and SQLite
+        · Public data only
+
+    </footer>
+
+</main>
+
+
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+
+</body>
+</html>
