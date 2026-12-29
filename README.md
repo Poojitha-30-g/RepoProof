@@ -4,6 +4,7 @@
 
 **Live Demo:** https://repoproof.onrender.com
 **Source Code:** https://github.com/Poojitha-30-g/RepoProof
+**Developer:** [Poojitha](https://github.com/Poojitha-30-g)
 
 RepoProof helps students review public GitHub projects before sharing them with recruiters. It checks for useful project evidence such as README sections, setup instructions, deployment configuration, tests, CI, licence information and recent activity.
 
